@@ -82,12 +82,15 @@ def test_refresh_keeps_only_findings_with_real_facts_and_caches(fake, seeded):  
     assert "long_run_spike" in sent and fake.calls[0]["system"] == form_review.SYSTEM
 
 
-def test_new_data_or_force_asks_again(fake, seeded):  # noqa: F811
+def test_asks_again_only_after_a_week_or_on_force(fake, seeded):  # noqa: F811
     fake.answers = [ANSWER, ANSWER, ANSWER]
     with Session(get_engine()) as s:
         form_review.refresh(s, TODAY)
-        form_review.refresh(s, TODAY + timedelta(days=1))
-        form_review.refresh(s, TODAY + timedelta(days=1), force=True)
+        form_review.refresh(s, TODAY + timedelta(days=6))  # новые дни и данные — но недели ещё нет
+        assert len(fake.calls) == 1
+        form_review.refresh(s, TODAY + timedelta(days=7))
+        assert len(fake.calls) == 2
+        form_review.refresh(s, TODAY + timedelta(days=8), force=True)
     assert len(fake.calls) == 3
 
 

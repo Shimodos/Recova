@@ -427,7 +427,7 @@ def _form_review_running() -> bool:
 
 @app.get("/api/form/review")
 def form_review_get(session: Session = Depends(get_session)) -> dict[str, Any]:
-    """Сохранённый разбор формы; stale — сводка с тех пор изменилась."""
+    """Сохранённый разбор формы; stale — разбора нет или ему неделя и больше."""
     from app.analytics import form_review
 
     return form_review.view(session, _form_review_running(), _form_review_error)

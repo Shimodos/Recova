@@ -57,7 +57,7 @@ export function FormReviewCard() {
           {v.as_of && (
             <div className="muted small">
               по данным на {day(v.as_of)}
-              {v.stale && !busy ? " · данные с тех пор изменились" : ""}
+              {v.stale && !busy ? " · старше недели" : ""}
             </div>
           )}
         </div>

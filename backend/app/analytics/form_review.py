@@ -4,8 +4,9 @@
 Каждый вывод ссылается на факты по id; вывод без существующих фактов отбрасывается. Числа под выводом
 страница берёт из сводки, а не из ответа модели.
 
-Разбор хранится в файле data/form_review.json: один на сервер, пересчёт — когда сводка изменилась
-(ключ — хэш сводки). Клиент и ключ — те же, что у разбора дня (app.planner.llm).
+Разбор хранится в файле data/form_review.json: один на сервер. Сам пересчитывается не чаще раза
+в AUTO_DAYS дней (показатели — средние за недели, за сутки почти не меняются), вручную — когда угодно.
+Клиент и ключ — те же, что у разбора дня (app.planner.llm).
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from app.planner import llm
 log = logging.getLogger(__name__)
 
 EFFORT = "medium"
+AUTO_DAYS = 7  # как часто разбор пересчитывается сам; кнопка «Обновить» — в любой момент
 MAX_TOKENS = 16000
 SECTIONS = ("base", "load", "recovery", "marathon")
 
@@ -186,13 +188,24 @@ def load() -> dict[str, Any] | None:
         return None
 
 
+def due(saved: dict[str, Any] | None, today: date | None = None) -> bool:
+    """Пора ли пересчитать самим: разбора нет или ему AUTO_DAYS дней и больше."""
+    if not saved:
+        return True
+    try:
+        made = date.fromisoformat(saved["digest"]["today"])
+    except (KeyError, TypeError, ValueError):
+        return True
+    return ((today or date.today()) - made).days >= AUTO_DAYS
+
+
 def refresh(session: Session, today: date | None = None, force: bool = False) -> dict[str, Any]:
-    """Пересчитать разбор, если сводка изменилась (или force). Возвращает сохранённую запись."""
+    """Пересчитать разбор, если ему пора (см. due) или force. Возвращает сохранённую запись."""
+    saved = load()
+    if saved and not force and not due(saved, today):
+        return saved
     digest = form_digest.build(session, today)
     key = digest_key(digest)
-    saved = load()
-    if saved and saved.get("key") == key and not force:
-        return saved
     if not digest["facts"]:
         raise Rejected("нет данных для разбора")
     review, meta = ask(digest)
@@ -207,8 +220,7 @@ def refresh(session: Session, today: date | None = None, force: bool = False) ->
 def view(session: Session, running: bool, error: str | None) -> dict[str, Any]:
     """Что показать на странице: сохранённый разбор, устарел ли он и можно ли пересчитать."""
     saved = load()
-    stale = saved is None or saved.get("key") != digest_key(form_digest.build(session))
-    out: dict[str, Any] = {"enabled": llm.enabled(), "running": running, "error": error, "stale": stale, "review": None}
+    out: dict[str, Any] = {"enabled": llm.enabled(), "running": running, "error": error, "stale": due(saved), "review": None}
     if saved:
         out.update(
             review=saved["review"],
