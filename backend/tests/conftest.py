@@ -35,7 +35,8 @@ def _no_real_llm(monkeypatch):
 def data_dir(tmp_path, monkeypatch):
     """Чистая база для каждого теста. Адреса базы и копий из .env пользователя тестам не видны."""
     monkeypatch.setenv("GC_DATA_DIR", str(tmp_path))
-    for name in ("GC_DATABASE_URL", "GC_DATABASE_URL_DIRECT", "GC_BACKUP_DIR"):
+    # и облачного API: тесты не ходят в настоящее облако (app.backup.pull_fit)
+    for name in ("GC_DATABASE_URL", "GC_DATABASE_URL_DIRECT", "GC_BACKUP_DIR", "GC_CLOUD_API_URL", "GC_CLOUD_API_TOKEN"):
         monkeypatch.setenv(name, "")
     if TEST_PG:
         monkeypatch.setenv("GC_DATABASE_URL", TEST_PG)

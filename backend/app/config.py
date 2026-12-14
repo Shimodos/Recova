@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     backup_dir: Path | None = None
     backup_every_days: int = 3
     backup_keep: int = 10
+    # Облачный API (Fly) для копии на ПК: новые FIT лежат на томе облака, копия докачивает их отсюда.
+    # Не задано — FIT берутся только из локальной data/fit.
+    cloud_api_url: str | None = None
+    cloud_api_token: SecretStr | None = None
     timezone: str = "Europe/Madrid"
     api_host: str = "127.0.0.1"
     api_port: int = 8000
@@ -77,7 +81,10 @@ class Settings(BaseSettings):
     def llm_enabled(self) -> bool:
         return self.anthropic_api_key is not None
 
-    @field_validator("database_url", "database_url_direct", "backup_dir", "anthropic_api_key", "telegram_bot_token", mode="before")
+    @field_validator(
+        "database_url", "database_url_direct", "backup_dir", "anthropic_api_key", "telegram_bot_token",
+        "cloud_api_url", "cloud_api_token", mode="before",
+    )
     @classmethod
     def _empty_is_none(cls, v: object) -> object:
         """Пустая строка в .env или окружении — «не задано» (иначе Path("") стал бы текущей папкой)."""

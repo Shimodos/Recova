@@ -10,11 +10,14 @@
 # From .env: database URLs (Neon), Anthropic key and model, Telegram bot token.
 # GC_API_TOKEN (access to the API and the site from the internet) is generated anew and shown ONCE:
 # keep it in a password manager, the site asks for it once.
-# Values reach flyctl on standard input (`fly secrets import --stage`), not on the command line.
+# Values reach flyctl on standard input (`fly secrets import`), not on the command line.
+# The running Machine is restarted with the new secrets right away (a few seconds offline);
+# -Stage only saves them, to apply later with `fly secrets deploy` or `fly deploy`.
 
 param(
     [string]$App = "recova-api",
-    [string]$EnvFile = (Join-Path $PSScriptRoot "..\..\.env")
+    [string]$EnvFile = (Join-Path $PSScriptRoot "..\..\.env"),
+    [switch]$Stage
 )
 
 $ErrorActionPreference = "Stop"
@@ -41,10 +44,16 @@ foreach ($k in @($values.Keys)) {
     if ($values[$k] -match '"') { throw "$k contains a double quote - set it by hand: fly secrets set" }
 }
 $payload = ($values.GetEnumerator() | ForEach-Object { "$($_.Key)=`"$($_.Value)`"" }) -join "`n"
-$payload | & flyctl secrets import --stage -a $App
+$importArgs = @("secrets", "import", "-a", $App)
+if ($Stage) { $importArgs += "--stage" }
+$payload | & flyctl @importArgs
 if ($LASTEXITCODE -ne 0) { throw "flyctl secrets import failed" }
 
-Write-Host ("Secrets saved for {0}: {1}" -f $App, ($values.Keys -join ", "))
+if ($Stage) {
+    Write-Host ("Secrets staged for {0} (apply: fly secrets deploy -a {0}): {1}" -f $App, ($values.Keys -join ", "))
+} else {
+    Write-Host ("Secrets set and applied for {0}: {1}" -f $App, ($values.Keys -join ", "))
+}
 $missing = $keys | Where-Object { -not $values.ContainsKey($_) }
 if ($missing) { Write-Host ("Not in .env (not set): {0}" -f ($missing -join ", ")) }
 Write-Host ""

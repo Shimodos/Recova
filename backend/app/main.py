@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from sqlmodel import Session, col, func, select
 
@@ -204,6 +204,16 @@ def activity_track(activity_id: int, session: Session = Depends(get_session)) ->
         return {"points": [], "laps": [], "total_points": 0, "reason": "нет FIT-файла"}
     track = read_track(path.read_bytes())
     return {**track, "reason": None if track["points"] else "в FIT нет координат (дорожка или зал)"}
+
+
+@app.get("/api/activities/{activity_id}/fit")
+def activity_fit(activity_id: int, session: Session = Depends(get_session)) -> FileResponse:
+    """FIT тренировки файлом — для копии на ПК: новые FIT появляются на томе облака (app.backup pull)."""
+    a = session.get(Activity, activity_id)
+    path = get_settings().data_dir / a.fit_path if a and a.fit_path else None
+    if path is None or not path.is_file():
+        raise HTTPException(404, "FIT-файла нет")
+    return FileResponse(path, media_type="application/vnd.ant.fit", filename=path.name)
 
 
 @app.post("/api/sync", status_code=202)

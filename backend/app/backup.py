@@ -9,6 +9,7 @@ FIT-файлы докладываются в fit/ по одному (файл н
 после переустановки войти заново (`python -m app.garmin.login`).
 
     uv run python -m app.backup now               # снять копию сейчас
+    uv run python -m app.backup auto              # для Планировщика Windows: FIT из облака + копия, если пора
     uv run python -m app.backup restore <файл.db> [--replace]   # залить копию в рабочую базу (Neon) + FIT
 """
 
@@ -18,6 +19,7 @@ import shutil
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -70,6 +72,62 @@ def mirror_fit() -> int:
             shutil.copy2(f, t)
             n += 1
     return n
+
+
+def pull_fit(fetch: Callable[[int], bytes] | None = None) -> dict[str, int]:
+    """Докачать из облачного API FIT, которых нет в локальной data/fit (их скачал синк в облаке).
+
+    Список берётся из базы (общая Neon): тренировки с fit_path, файла которых нет на диске.
+    """
+    from sqlmodel import Session, select
+
+    from app.db import get_engine
+    from app.models import Activity
+
+    s = get_settings()
+    if fetch is None:
+        if not (s.cloud_api_url and s.cloud_api_token):
+            return {"skipped": 1}
+        fetch = _cloud_fetch(s.cloud_api_url, s.cloud_api_token.get_secret_value())
+    data_dir = s.data_dir.resolve()
+    with Session(get_engine()) as session:
+        rows = session.exec(select(Activity.id, Activity.fit_path).where(Activity.fit_path.is_not(None))).all()
+    got = failed = 0
+    for activity_id, rel in rows:
+        target = (data_dir / rel).resolve()
+        if not target.is_relative_to(data_dir) or target.exists():
+            continue
+        try:
+            data = fetch(activity_id)
+        except Exception as e:  # noqa: BLE001 — один файл не должен останавливать остальные
+            log.warning("FIT %s не скачан: %s", activity_id, e)
+            failed += 1
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".part")
+        tmp.write_bytes(data)
+        tmp.replace(target)
+        got += 1
+    return {"downloaded": got, "failed": failed}
+
+
+def _cloud_fetch(base: str, token: str) -> Callable[[int], bytes]:
+    import ssl
+    import urllib.request
+
+    import certifi  # есть в зависимостях (httpx у anthropic)
+
+    # Корневые сертификаты certifi, а не системные: на Windows OpenSSL из системного хранилища строит
+    # цепочку Let's Encrypt через просроченный сертификат и падает с «certificate has expired»
+    # (проверено 2026-12-14 на recova-api.fly.dev; PowerShell и certifi проходят).
+    ctx = ssl.create_default_context(cafile=certifi.where())
+
+    def fetch(activity_id: int) -> bytes:
+        req = urllib.request.Request(f"{base.rstrip('/')}/api/activities/{activity_id}/fit", headers={"Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(req, timeout=60, context=ctx) as r:  # noqa: S310 — адрес из настроек, https
+            return r.read()
+
+    return fetch
 
 
 def backup_now(force: bool = False) -> dict[str, Any]:
@@ -160,6 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Копии базы в GC_BACKUP_DIR и восстановление")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("now", help="снять копию сейчас")
+    sub.add_parser("auto", help="для Планировщика: докачать FIT из облака, снимок базы — если пора")
     r = sub.add_parser("restore", help="залить копию в рабочую базу")
     r.add_argument("file", type=Path, nargs="?", help="файл копии; по умолчанию — последний в GC_BACKUP_DIR/db")
     r.add_argument("--replace", action="store_true", help="удалить данные рабочей базы перед заливкой")
@@ -169,6 +228,13 @@ def main(argv: list[str] | None = None) -> int:
         res = backup_now(force=True)
         print(res)
         return 0 if "file" in res else 1
+    if a.cmd == "auto":
+        pulled = pull_fit()
+        res = backup_now()  # снимок только если прошло backup_every_days (трафик Neon)
+        if "file" not in res:
+            res["fit_copied"] = mirror_fit()  # новые FIT — в Dropbox каждый раз
+        print({"fit_pull": pulled, **res})
+        return 1 if "error" in res or pulled.get("failed") else 0
     snap = a.file or (snapshots()[-1] if snapshots() else None)
     if snap is None:
         print("Копий нет: укажите файл")
