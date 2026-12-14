@@ -3,7 +3,7 @@ from pathlib import Path
 
 from sqlalchemy import event
 from sqlalchemy.pool import NullPool
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Engine, make_url
 from sqlmodel import Session, create_engine
 
 from app.config import get_settings
@@ -26,7 +26,9 @@ def make_engine(target: Path | str, *, pooled: bool = True) -> Engine:
         if pooled:
             return create_engine(url, pool_pre_ping=True)
         return create_engine(url, poolclass=NullPool)
-    path = Path(url.removeprefix("sqlite:///"))
+    # путь — из разобранного адреса: в отрендеренном SQLAlchemy адресе «C:» записан как «C%3A»,
+    # и простое отрезание префикса создавало папку «C%3A» в текущей директории
+    path = Path(make_url(url).database)
     path.parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30})
 

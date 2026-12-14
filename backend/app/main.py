@@ -4,6 +4,7 @@
 """
 
 import logging
+import secrets
 import shutil
 import threading
 from contextlib import asynccontextmanager
@@ -33,7 +34,8 @@ log = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     upgrade_db()
     scheduler = None
-    if app.state.enable_scheduler:
+    # расписание и бот — только там, где GC_SCHEDULER_ENABLED (облако), иначе два бота делят сообщения
+    if app.state.enable_scheduler and get_settings().scheduler_enabled:
         scheduler = create_scheduler()
         scheduler.start()
         if has_tokens() and needs_catch_up():
@@ -52,25 +54,29 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Recova", lifespan=lifespan)
 app.state.enable_scheduler = True
 
-# Архив (сотни МБ) загружается из браузера прямо в API, мимо прокси Next.js:
-# тот обрезает тело запроса до 10 МБ и рвёт долгие запросы. Остальное идёт через прокси.
+@app.middleware("http")
+async def token_guard(request: Request, call_next):
+    """Если задан GC_API_TOKEN (сеть или облако) — требуем его во всех /api, кроме /api/health.
+    Предварительные запросы браузера (OPTIONS) без токена — их обрабатывает CORS снаружи."""
+    token = get_settings().api_token
+    if token and request.method != "OPTIONS" and request.url.path.startswith("/api") and request.url.path != "/api/health":
+        sent = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        if not secrets.compare_digest(sent, token):
+            return JSONResponse({"detail": "Нужен токен доступа"}, status_code=401)
+    return await call_next(request)
+
+
+# CORS добавлен после token_guard, поэтому он снаружи (Starlette: add_middleware вставляет в начало стека):
+# отвечает на предварительные запросы и добавляет заголовки и к ответу 401.
+# Локально — интерфейс на :3000 (архив грузится в API напрямую, мимо прокси Next.js с лимитом 10 МБ);
+# в облаке — адреса из GC_CORS_ORIGINS (сайт на GitHub Pages).
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=r"https?://[^/]+:3000",
-    allow_methods=["POST"],
-    allow_headers=["Authorization"],
+    allow_origins=get_settings().cors_origin_list,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
-
-
-@app.middleware("http")
-async def token_guard(request: Request, call_next):
-    """Если задан GC_API_TOKEN (доступ из локальной сети) — требуем его во всех /api, кроме /api/health."""
-    token = get_settings().api_token
-    if token and request.url.path.startswith("/api") and request.url.path != "/api/health":
-        sent = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
-        if sent != token:
-            return JSONResponse({"detail": "Нужен токен доступа"}, status_code=401)
-    return await call_next(request)
 
 
 # ---------------------------------------------------------------- схемы ответов

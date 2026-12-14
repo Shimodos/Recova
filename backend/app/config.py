@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = 8000
     api_token: str | None = None
+    # Сайт на другом адресе (GitHub Pages и т.п.), через запятую: https://user.github.io — ему CORS разрешён
+    cors_origins: str = ""
+    # Расписание синка и бот Telegram. В облаке — true; на ПК, когда работает облако, — false:
+    # два бота с одним токеном перехватывают сообщения друг у друга, а синк шёл бы дважды.
+    scheduler_enabled: bool = True
     sync_times: str = "07:30,21:00"
     # пауза между запросами к Garmin, секунды (спека: не чаще 1 запроса в секунду)
     garmin_request_interval: float = 1.0
@@ -63,6 +68,10 @@ class Settings(BaseSettings):
     @property
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.timezone)
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
 
     @property
     def llm_enabled(self) -> bool:

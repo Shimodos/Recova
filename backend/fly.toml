@@ -1,0 +1,48 @@
+# Fly.io — API Recova: API, расписание синка Garmin, разбор дня, ИИ-шаг и бот Telegram в одном процессе.
+#
+# Один раз:
+#   fly apps create recova-api
+#   fly volumes create recova_data --size 1 --region fra -a recova-api      # токены Garmin и FIT (/data)
+#   секреты — скрипт deploy/fly-secrets.ps1 (читает .env, ничего не печатает), см. docs/11-deploy-fly.md
+# Выкладка (из папки backend):
+#   fly deploy
+# Вход в Garmin — один раз, в облаке (пароль вводится в вашем терминале, сохраняются только токены на томе):
+#   fly ssh console -a recova-api -C "python -m app.garmin.login"
+#
+# Машина работает постоянно: расписание синка и бот Telegram (долгий опрос) живут в процессе.
+# Регион fra — рядом с Neon во Франкфурте.
+
+app = "recova-api"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  GC_DATA_DIR = "/data"
+  GC_TIMEZONE = "Europe/Madrid"
+  GC_SCHEDULER_ENABLED = "true"
+  # сайт на GitHub Pages (CORS); адрес API для сайта — https://recova-api.fly.dev
+  GC_CORS_ORIGINS = "https://shimodos.github.io"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    method = "get"
+    timeout = "5s"
+    path = "/api/health"
+
+[[mounts]]
+  source = "recova_data"
+  destination = "/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

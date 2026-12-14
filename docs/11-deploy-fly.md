@@ -1,0 +1,49 @@
+# Выкладка API на Fly.io (M9, шаг 2)
+
+API, расписание синка Garmin, разбор дня с ИИ-шагом и бот Telegram работают одним процессом на машине Fly. База — Postgres (Neon); на томе Fly (`/data`) — только токены Garmin и FIT-файлы.
+
+Файлы: `backend/Dockerfile`, `backend/fly.toml`, `backend/.dockerignore`, `backend/deploy/fly-secrets.ps1`.
+
+## Стоимость
+
+Машина `shared-cpu-1x`, 512 МБ, работает постоянно (`auto_stop_machines = "off"`: расписание и бот должны жить круглосуточно) — порядка $3–4 в месяц; том 1 ГБ — около $0,15 в месяц ([цены Fly](https://fly.io/docs/about/pricing/), на декабрь 2026 источники расходятся — смотрите счёт). Сборка — на удалённом сборщике Fly, Docker локально не нужен.
+
+## Один раз
+
+Из папки `backend`:
+
+```powershell
+fly apps create recova-api
+fly volumes create recova_data --size 1 --region fra -a recova-api
+.\deploy\fly-secrets.ps1
+fly deploy
+fly ssh console -a recova-api --pty --user app -C "python -m app.garmin.login"
+```
+
+- `fly-secrets.ps1` переносит из `.env` адреса базы, ключ Anthropic, модель и токен бота — значения идут во flyctl через стандартный ввод и не печатаются — и создаёт новый `GC_API_TOKEN`. Его скрипт покажет один раз: это ключ к API и сайту из интернета, сохраните в менеджере паролей.
+- Вход в Garmin делается в облаке: email, пароль и код MFA вводятся в вашем терминале, на томе сохраняются только токены. Если Garmin не пустит из облака (неофициальный вход, IP дата-центра) — синк остаётся на ПК, см. ниже.
+
+## ПК и облако одновременно
+
+Расписание синка и бот Telegram должны работать **только в одном месте**: два бота с одним токеном перехватывают сообщения друг у друга (Telegram отдаёт обновления одному опросу), а синк шёл бы дважды. В облаке `GC_SCHEDULER_ENABLED=true` (в `fly.toml`), на ПК в `.env`:
+
+```
+GC_SCHEDULER_ENABLED=false
+```
+
+Локальный API при этом работает как раньше (интерфейс, ручной синк кнопкой), только без расписания и бота.
+
+## Проверка
+
+```powershell
+curl https://recova-api.fly.dev/api/health
+fly logs -a recova-api
+```
+
+`/api/health` отвечает без токена (проверка Fly); всё остальное в `/api` — только с заголовком `Authorization: Bearer <GC_API_TOKEN>`. CORS разрешён адресам из `GC_CORS_ORIGINS` (сайт на GitHub Pages) и `localhost:3000`.
+
+## Что пока не переехало
+
+- **История FIT** (карты маршрутов и круги старых тренировок): на томе только FIT новых тренировок, которые скачает синк. Старые можно залить на том позже (`fly ssh sftp shell -a recova-api`, папка `/data/fit`).
+- **Копии базы в Dropbox** снимались после синка на ПК. В облаке папки Dropbox нет; у Neon есть свои точки восстановления. Копии с ПК — по расписанию Windows: `uv run python -m app.backup now`.
+- **Если Garmin не пускает из облака:** на ПК оставить `GC_SCHEDULER_ENABLED=true`, но без токена бота, а в облаке — бот и разбор (`fly secrets unset` не нужен: синк в облаке просто не найдёт токенов Garmin и пропустит расписание).

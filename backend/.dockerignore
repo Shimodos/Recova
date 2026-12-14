@@ -1,0 +1,23 @@
+# Секреты, локальные данные и инструменты — не в образ.
+.env
+.env.*
+.venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+# Данные атлета — только на томе Fly и в базе.
+data
+*.db
+*.sqlite
+*.log
+
+# В образе не нужны.
+tests
+*.md
+fly.toml
+Dockerfile
+.dockerignore
+deploy
