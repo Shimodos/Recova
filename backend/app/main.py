@@ -396,6 +396,55 @@ def form(days: int = Query(180), session: Session = Depends(get_session)) -> dic
     return _query_errors(lambda: queries.form_page(session, days))
 
 
+_form_review_error: str | None = None
+
+
+def _form_review_job(force: bool) -> None:
+    """Разбор формы моделью ИИ — в фоне: ответ идёт дольше, чем ждёт прокси облака."""
+    import anthropic
+
+    from app.analytics import form_review
+    from app.db import get_engine
+
+    global _form_review_error
+    try:
+        with Session(get_engine()) as session:
+            form_review.refresh(session, force=force)
+        _form_review_error = None
+    except form_review.Rejected as e:
+        _form_review_error = f"Ответ ИИ отброшен: {e}"
+    except anthropic.APIError as e:
+        log.warning("разбор формы: %s", e)
+        _form_review_error = f"Ошибка API: {type(e).__name__}"
+    except Exception:  # noqa: BLE001 — фоновый поток: ошибку показываем на странице
+        log.exception("разбор формы упал")
+        _form_review_error = "Разбор не получился, подробности в логе сервера"
+
+
+def _form_review_running() -> bool:
+    return any(t.name == "form-review" and t.is_alive() for t in threading.enumerate())
+
+
+@app.get("/api/form/review")
+def form_review_get(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Сохранённый разбор формы; stale — сводка с тех пор изменилась."""
+    from app.analytics import form_review
+
+    return form_review.view(session, _form_review_running(), _form_review_error)
+
+
+@app.post("/api/form/review", status_code=202)
+def form_review_start(force: bool = Query(False)) -> dict[str, str]:
+    """Пересчитать разбор формы (в фоне). Итог — в GET /api/form/review."""
+    from app.planner import llm
+
+    if not llm.enabled():
+        raise HTTPException(409, "Разбор ИИ выключен: не задан GC_ANTHROPIC_API_KEY")
+    if not _form_review_running():
+        threading.Thread(target=_form_review_job, args=(force,), name="form-review", daemon=True).start()
+    return {"status": "started"}
+
+
 class Decision(BaseModel):
     decision: Literal["accept", "reject"]
 

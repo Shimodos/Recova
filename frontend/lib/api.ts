@@ -351,6 +351,24 @@ export type FormData = {
   garmin_check: { since: string; atl_vs_garmin_acute: Correlation; acwr_vs_garmin: Correlation; readiness_vs_garmin: Correlation };
 };
 
+export type FormFinding = { text: string; facts: string[]; confidence: "high" | "medium" | "low" };
+
+export type FormReview = {
+  enabled: boolean; // задан ли ключ ИИ на сервере
+  running: boolean;
+  error: string | null;
+  stale: boolean; // данные с момента разбора изменились
+  review: {
+    summary: string;
+    sections: { key: "base" | "load" | "recovery" | "marathon"; findings: FormFinding[] }[];
+    watch: string[];
+  } | null;
+  created_at?: string;
+  as_of?: string;
+  facts?: Record<string, string>; // id факта → текст с числом из сводки сервера
+  missing?: string[];
+};
+
 const TOKEN_KEY = "gc_api_token";
 
 /** Адрес облачного API, вшивается при статической сборке (GitHub Pages).
@@ -495,6 +513,8 @@ export const api = {
   },
   today: () => request<Today>("/api/today"),
   form: (days: number) => request<FormData>(`/api/form?days=${days}`),
+  formReview: () => request<FormReview>("/api/form/review"),
+  startFormReview: (force = false) => request<{ status: string }>(`/api/form/review?force=${force}`, { method: "POST" }),
   settings: () => request<{ settings: Settings; form: CurrentForm; garmin_logged_in: boolean }>("/api/settings"),
   saveSettings: (body: Partial<Settings>) =>
     request<Settings>("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),

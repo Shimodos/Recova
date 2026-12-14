@@ -935,6 +935,66 @@ tbody tr:hover td {
 .charts.loading {
   opacity: 0.6;
 }
+
+/* ---------- разбор формы ИИ ---------- */
+.form-review {
+  margin-bottom: 1.25rem;
+}
+.form-review-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 0.9rem;
+}
+.form-review-summary {
+  font-size: 1.1rem;
+  line-height: 1.5;
+  margin: 0 0 1.1rem;
+  max-width: 70ch;
+}
+.form-review-sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1.1rem 2rem;
+}
+.form-review h3 {
+  font-size: 0.95rem;
+  margin: 0 0 0.5rem;
+}
+.form-finding {
+  margin-bottom: 0.8rem;
+}
+.form-finding p {
+  margin: 0 0 0.25rem;
+  line-height: 1.45;
+}
+.form-finding summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.form-finding ul,
+.form-review-watch ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.2rem;
+  font-size: 0.88rem;
+}
+.form-finding ul {
+  color: var(--muted);
+}
+.form-finding .conf-high {
+  color: var(--ok);
+}
+.form-finding .conf-medium {
+  color: var(--text);
+}
+.form-finding .conf-low {
+  color: var(--warn);
+}
+.form-review-watch {
+  margin: 0.4rem 0 0.9rem;
+}
 .chart-card {
   margin: 0;
   min-width: 0;

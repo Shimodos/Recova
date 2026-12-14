@@ -19,6 +19,7 @@ import {
   YAxis,
 } from "recharts";
 import { ZoomCard, axisProps, hms, mmss, smooth, smoothExact, tickDay, tickFor, tooltipProps, usePalette } from "@/components/charts";
+import { FormReviewCard } from "@/components/FormReview";
 import { api, type Correlation } from "@/lib/api";
 
 const RANGES = [
@@ -64,6 +65,7 @@ export default function FormPage() {
           ))}
         </div>
       </div>
+      <FormReviewCard />
       {q.isError && <div className="banner error">{(q.error as Error).message}</div>}
       {!f ? (
         <p className="muted">Загрузка…</p>
