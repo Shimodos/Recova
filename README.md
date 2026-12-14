@@ -95,6 +95,8 @@ Claude видит базу через MCP-сервер (stdio). Инструме
 - [docs/08-alcohol.md](docs/08-alcohol.md) — ночи, похожие на алкоголь, по пульсу и HRV первых 3 ч сна.
 - [docs/09-database.md](docs/09-database.md) — база отдельно от программы: облачный Postgres (Neon), копии, восстановление.
 - [docs/10-competitor-athletedata.md](docs/10-competitor-athletedata.md) — разбор конкурента и что усиливать.
+- [docs/11-deploy-fly.md](docs/11-deploy-fly.md) — API на Fly.io и сайт на GitHub Pages: выкладка, секреты, вход.
+- [docs/12-public-version.md](docs/12-public-version.md) — план многопользовательской версии: OAuth Garmin, загрузка архива, GDPR (отложено).
 
 ## Как это работает
 
