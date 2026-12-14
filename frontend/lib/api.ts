@@ -353,12 +353,27 @@ export type FormData = {
 
 const TOKEN_KEY = "gc_api_token";
 
+/** Адрес облачного API, вшивается при статической сборке (GitHub Pages).
+ *  Пусто — локальный режим: запросы /api/* идут через прокси Next.js. */
+export const API_BASE = (process.env.NEXT_PUBLIC_GC_API_URL ?? "").replace(/\/$/, "");
+/** Облачному API нужен токен доступа; локальному обычно нет. */
+export const NEEDS_TOKEN = API_BASE !== "";
+
+export function getToken(): string | null {
+  return typeof window !== "undefined" ? window.localStorage.getItem(TOKEN_KEY) : null;
+}
+
+export function clearToken(): void {
+  window.localStorage.removeItem(TOKEN_KEY);
+}
+
 function headers(): HeadersInit {
-  const token = typeof window !== "undefined" ? window.localStorage.getItem(TOKEN_KEY) : null;
+  const token = getToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 function directApiOrigin(): string {
+  if (API_BASE) return API_BASE;
   const port = process.env.NEXT_PUBLIC_GC_API_PORT ?? "8000";
   return `${window.location.protocol}//${window.location.hostname}:${port}`;
 }
@@ -370,7 +385,13 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { ...init, headers: { ...headers(), ...init?.headers } });
+  const res = await send(path, init);
+  return res.json() as Promise<T>;
+}
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
+  const url = path.startsWith("/") ? `${API_BASE}${path}` : path;
+  const res = await fetch(url, { ...init, headers: { ...headers(), ...init?.headers } });
   if (!res.ok) {
     let detail: string = res.statusText;
     try {
@@ -380,10 +401,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* тело не JSON */
     }
+    // токен не подошёл (сменили на сервере): форма входа покажется снова
+    if (res.status === 401 && NEEDS_TOKEN) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     throw new ApiError(res.status, detail);
   }
-  return res.json() as Promise<T>;
+  return res;
 }
+
+export const UNAUTHORIZED_EVENT = "recova:unauthorized";
 
 export type AlcoholPart = { key: string; label: string; value: number; base: number; delta: number; points: number; max: number; unit: string };
 export type AlcoholClass = "похоже" | "возможно" | "норма" | "после нагрузки" | "после вечерней тренировки" | "держится" | "мало данных";
@@ -457,7 +482,17 @@ export const api = {
   syncRuns: (kind?: SyncRun["kind"], limit = 10) =>
     request<SyncRun[]>(`/api/sync/runs?limit=${limit}${kind ? `&kind=${kind}` : ""}`),
   pushPlan: () => request<{ status: string }>("/api/plan/push", { method: "POST" }),
-  workoutFitUrl: (id: number) => `/api/plan/workouts/${id}/fit`,
+  /** FIT тренировки файлом. Через fetch, а не ссылкой: ссылка не передаёт токен облачному API. */
+  downloadWorkoutFit: async (id: number) => {
+    const res = await send(`/api/plan/workouts/${id}/fit`);
+    const name = /filename="?([^";]+)"?/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? `workout-${id}.fit`;
+    const href = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(href);
+  },
   today: () => request<Today>("/api/today"),
   form: (days: number) => request<FormData>(`/api/form?days=${days}`),
   settings: () => request<{ settings: Settings; form: CurrentForm; garmin_logged_in: boolean }>("/api/settings"),

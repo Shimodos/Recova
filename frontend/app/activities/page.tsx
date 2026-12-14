@@ -92,7 +92,7 @@ function Activities() {
             {list.data?.items.map((a) => (
               <tr key={a.id}>
                 <td>
-                  <Link href={here ? `/activities/${a.id}?from=${encodeURIComponent(here)}` : `/activities/${a.id}`}>{date(a.local_date)}</Link>
+                  <Link href={here ? `/activities/view?id=${a.id}&from=${encodeURIComponent(here)}` : `/activities/view?id=${a.id}`}>{date(a.local_date)}</Link>
                   <span className="muted small"> {localTime(a.start_time_local)}</span>
                 </td>
                 <td>{sportLabel(a.sport)}</td>

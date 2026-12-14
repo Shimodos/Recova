@@ -42,6 +42,16 @@ fly logs -a recova-api
 
 `/api/health` отвечает без токена (проверка Fly); всё остальное в `/api` — только с заголовком `Authorization: Bearer <GC_API_TOKEN>`. CORS разрешён адресам из `GC_CORS_ORIGINS` (сайт на GitHub Pages) и `localhost:3000`.
 
+## Сайт на GitHub Pages (M9, шаг 3)
+
+Сайт (`frontend/`) собирается статикой и выкладывается workflow `.github/workflows/pages.yml` при каждом пуше в `main`, который меняет `frontend/`. Адрес: `https://<user>.github.io/<repo>/`.
+
+- **Один раз:** в репозитории Settings → Pages → Source: **GitHub Actions**. Адрес API по умолчанию `https://recova-api.fly.dev`; другой — переменная репозитория `GC_API_URL` (Settings → Secrets and variables → Actions → Variables).
+- **Вход:** при первом открытии сайт просит токен доступа (`GC_API_TOKEN` из `fly-secrets.ps1`). Он проверяется запросом к API и хранится только в этом браузере (`localStorage`); в сборку и репозиторий не попадает. Если токен сменили на сервере, сайт сам попросит новый.
+- **CORS:** адрес сайта должен быть в `GC_CORS_ORIGINS` в `fly.toml` (только origin, без пути: `https://<user>.github.io`).
+- **Локально как раньше:** `pnpm dev` без переменных — прокси `/api/*` на `127.0.0.1:8000`, без формы входа. Статическую сборку можно собрать и у себя: `GC_STATIC_EXPORT=1`, `GC_BASE_PATH=/Recova`, `NEXT_PUBLIC_GC_API_URL=...`, затем `pnpm exec next build` → папка `out/`. На Windows Next 16.5 кладёт файлы предзагрузки страниц в подпапки (`__next.today\__PAGE__.txt` вместо `__next.today.__PAGE__.txt`), отсюда 404 в консоли при локальной проверке; переходы работают, а сборка на Linux (Actions) этих ошибок не даёт.
+- Страница тренировки — `/activities/view?id=…` (статике нужен заранее известный список страниц).
+
 ## Что пока не переехало
 
 - **История FIT** (карты маршрутов и круги старых тренировок): на томе только FIT новых тренировок, которые скачает синк. Старые можно залить на том позже (`fly ssh sftp shell -a recova-api`, папка `/data/fit`).

@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { api } from "@/lib/api";
 
@@ -19,11 +19,22 @@ function BackLink() {
   return <Link href={from ? `/activities?${from}` : "/activities"}>← Все тренировки</Link>;
 }
 
+// Адрес /activities/view?id=… вместо /activities/[id]: статической сборке (GitHub Pages)
+// нужен заранее известный список страниц, а id тренировок появляются после сборки.
 export default function ActivityPage() {
-  const { id } = useParams<{ id: string }>();
-  const q = useQuery({ queryKey: ["activity", id], queryFn: () => api.activity(id) });
+  return (
+    <Suspense fallback={<p className="muted">Загрузка…</p>}>
+      <Activity />
+    </Suspense>
+  );
+}
+
+function Activity() {
+  const id = useSearchParams().get("id") ?? "";
+  const q = useQuery({ queryKey: ["activity", id], queryFn: () => api.activity(id), enabled: !!id });
   const track = useQuery({ queryKey: ["activity-track", id], queryFn: () => api.activityTrack(id), enabled: !!q.data?.has_fit, staleTime: Infinity });
 
+  if (!id) return <div className="banner error">Не указана тренировка.</div>;
   if (q.isError) return <div className="banner error">{(q.error as Error).message}</div>;
   if (!q.data) return <p className="muted">Загрузка…</p>;
   const a = q.data;

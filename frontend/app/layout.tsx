@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Unbounded } from "next/font/google";
 import type { ReactNode } from "react";
 import { Nav } from "@/components/Nav";
+import { TokenGate } from "@/components/TokenGate";
 import { Providers } from "./providers";
 import "./globals.css";
 
@@ -18,7 +19,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <Providers>
           <Nav />
-          <main className="container">{children}</main>
+          <main className="container">
+            <TokenGate>{children}</TokenGate>
+          </main>
         </Providers>
       </body>
     </html>

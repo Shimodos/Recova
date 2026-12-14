@@ -31,7 +31,7 @@ export function GarminWorkoutCard({ w }: { w: GarminItem }) {
         </div>
         <span className={`small ${w.done ? "st-ok" : "muted"}`}>
           {w.done ? (
-            <Link href={`/activities/${w.done.id}`}>выполнена{w.done.km ? ` · ${w.done.km} км` : ""}</Link>
+            <Link href={`/activities/view?id=${w.done.id}`}>выполнена{w.done.km ? ` · ${w.done.km} км` : ""}</Link>
           ) : d?.estimated_duration_s ? (
             `≈ ${minutes(d.estimated_duration_s)}`
           ) : null}

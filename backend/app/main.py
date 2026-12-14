@@ -76,6 +76,7 @@ app.add_middleware(
     allow_origins=get_settings().cors_origin_list,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Content-Disposition"],  # имя .fit-файла для сайта на другом домене
 )
 
 

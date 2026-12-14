@@ -186,7 +186,13 @@ function Details({ w, onClose }: { w: PlanWorkout & { structure?: Record<string,
       {w.id && WATCH_TYPES.has(w.type) && !FINAL.has(w.status ?? "") && (
         <p className="small">
           {w.on_watch ? "В календаре Garmin, появится на часах после синхронизации. " : "На часах ещё нет. "}
-          <a href={api.workoutFitUrl(w.id)} download>
+          <a
+            href="#"
+            onClick={(e) => {
+              e.preventDefault();
+              api.downloadWorkoutFit(w.id!).catch((err: Error) => alert(err.message));
+            }}
+          >
             Скачать .fit
           </a>{" "}
           <span className="muted">— если календарь Garmin не сработал: скопировать по USB в папку GARMIN/NewFiles.</span>
@@ -194,7 +200,7 @@ function Details({ w, onClose }: { w: PlanWorkout & { structure?: Record<string,
       )}
       {w.actual && (
         <p className="small">
-          Факт: <Link href={`/activities/${w.actual.id}`}>{w.actual.km} км</Link>
+          Факт: <Link href={`/activities/view?id=${w.actual.id}`}>{w.actual.km} км</Link>
           {w.actual.pace_s_per_km ? `, ${pace(w.actual.pace_s_per_km)}` : ""}
           {w.actual.avg_hr ? `, пульс ${Math.round(w.actual.avg_hr)}` : ""}
         </p>

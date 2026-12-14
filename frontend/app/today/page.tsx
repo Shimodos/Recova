@@ -471,7 +471,7 @@ export default function TodayPage() {
               <ul>
                 {t.activities_today.map((a) => (
                   <li key={a.id}>
-                    <Link href={`/activities/${a.id}`}>
+                    <Link href={`/activities/view?id=${a.id}`}>
                       {a.start_local} {sportLabel(a.sport)}
                     </Link>{" "}
                     {a.km ? `${a.km} км` : ""} {a.pace_per_km ? `· ${a.pace_per_km}/км` : ""} {a.avg_hr ? `· пульс ${a.avg_hr}` : ""}
