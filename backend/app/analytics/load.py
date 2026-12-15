@@ -10,6 +10,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from sqlalchemy.orm import defer
 from sqlmodel import Session, delete, select
 
 from app.importers.export_parsers import RUN_SPORTS
@@ -53,7 +54,9 @@ def compute_activity_trimp(session: Session) -> dict[str, int]:
     """TRIMP для каждой тренировки. Пульс покоя — того же дня, иначе из настроек."""
     p = hr_params(session)
     rest_by_day = {d: r for d, r in session.exec(select(DailyHealth.date, DailyHealth.resting_hr)) if r}
-    acts = session.exec(select(Activity)).all()
+    # raw_json не нужен и весит больше всего остального: без defer пересчёт держал в памяти ~165 МБ
+    # и на облачной машине (512 МБ) вешал всю VM в конце синка (2026-12-15)
+    acts = session.exec(select(Activity).options(defer(Activity.raw_json))).all()
 
     per_min: dict[str, list[float]] = defaultdict(list)
     for a in acts:
