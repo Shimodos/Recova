@@ -8,7 +8,7 @@ const SECTION: Record<string, string> = {
   base: "Аэробная база",
   load: "Нагрузка",
   recovery: "Восстановление",
-  marathon: "Готовность к марафону",
+  marathon: "Готовность к забегу",
 };
 const CONFIDENCE: Record<FormFinding["confidence"], string> = {
   high: "уверенность высокая",

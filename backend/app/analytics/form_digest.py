@@ -16,7 +16,7 @@ from sqlmodel import Session, col, select
 from app.analytics import trends as T
 from app.config import get_settings
 from app.importers.export_parsers import RUN_SPORTS
-from app.models import Activity, DailyHealth, LoadDaily, Plan
+from app.models import Activity, DailyHealth, GarminCalendarItem, LoadDaily, Plan
 
 HISTORY_DAYS = 430  # год + запас на окна сравнения
 SPIKE_RATIO = 1.10  # пробежка длиннее максимума за 30 дней на 10%+ (Frandsen et al., BJSM 2025)
@@ -226,5 +226,29 @@ def build(session: Session, today: date | None = None) -> dict[str, Any]:
         race = {"date": plan.race_date.isoformat(), "weeks_left": round(weeks, 1), "goal_time": _hms(plan.goal_time_s) if plan.goal_time_s else None}
         goal = f", цель {race['goal_time']}" if race["goal_time"] else ""
         f.add("race", "race", f"Забег по плану: {_day(plan.race_date)}, осталось недель: {_n(weeks)}{goal}", round(weeks, 1))
+    else:
+        # своего плана нет — ближайший забег из календаря Garmin (его ведёт, например, план Garmin Coach)
+        ev = session.exec(
+            select(GarminCalendarItem)
+            .where(GarminCalendarItem.item_type == "event", col(GarminCalendarItem.is_race).is_(True), GarminCalendarItem.date >= today)
+            .order_by(GarminCalendarItem.date)
+        ).first()
+        if ev:
+            days = (ev.date - today).days
+            km = (ev.details or {}).get("distance_km")
+            race = {"date": ev.date.isoformat(), "weeks_left": round(days / 7, 1), "days_left": days, "goal_time": None,
+                    "distance_km": km, "source": "garmin"}
+            dist = f", дистанция {_n(km)} км" if km else ""
+            f.add("race", "race", f"Ближайший забег из календаря Garmin: {_day(ev.date)}{dist}, осталось дней: {days}", days)
+
+    # чужой план в календаре Garmin (Garmin Coach): нагрузку сейчас задаёт он, а не это приложение
+    coach = session.exec(
+        select(GarminCalendarItem.date)
+        .where(GarminCalendarItem.item_type == "workout", col(GarminCalendarItem.plan_id).is_not(None),
+               col(GarminCalendarItem.ours).is_(False), GarminCalendarItem.date >= today)
+        .order_by(GarminCalendarItem.date)
+    ).all()
+    if coach:
+        f.add("garmin_plan", "race", f"Идёт план Garmin Coach: осталось тренировок: {len(coach)}, последняя — {_day(coach[-1])}", len(coach))
 
     return {"today": today.isoformat(), "race": race, "facts": f.items, "missing": f.missing}

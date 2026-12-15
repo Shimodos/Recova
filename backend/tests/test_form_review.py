@@ -8,7 +8,7 @@ from sqlmodel import Session
 
 from app.analytics import form_digest, form_review
 from app.db import get_engine
-from app.models import Activity, DailyHealth, LoadDaily
+from app.models import Activity, DailyHealth, GarminCalendarItem, LoadDaily
 from tests.test_llm import FakeClient, fake  # noqa: F401  (фикстура fake)
 
 TODAY = date.today()  # сводка без даты считается на «сегодня» сервера — тест API сверяет с ней
@@ -45,6 +45,22 @@ def test_digest_counts_volume_spike_and_hrv_shift(seeded):
     assert f["ctl"]["value"] == pytest.approx(50.0) and f["ctl_28d_ago"]["value"] == pytest.approx(47.2)
     assert "km_week_year_ago" not in f  # года истории нет — факта нет, а не ноль
     assert any("дрейф" in m for m in d["missing"])
+
+
+def test_digest_takes_race_and_coach_plan_from_garmin_calendar(seeded):
+    """Своего плана нет — забег и идущий план Garmin Coach берутся из календаря Garmin."""
+    with Session(get_engine()) as s:
+        s.add(GarminCalendarItem(id=1, date=TODAY + timedelta(days=4), item_type="event", title="HM", is_race=True, details={"distance_km": 21.1}))
+        s.add(GarminCalendarItem(id=2, date=TODAY - timedelta(days=30), item_type="event", title="old", is_race=True))  # прошедший — не в счёт
+        for k, day in enumerate((1, 3)):
+            s.add(GarminCalendarItem(id=10 + k, date=TODAY + timedelta(days=day), item_type="workout", title="run", plan_id=77))
+        s.add(GarminCalendarItem(id=20, date=TODAY + timedelta(days=2), item_type="workout", title="ours", plan_id=77, ours=True))  # наша — не чужой план
+        s.commit()
+        d = form_digest.build(s, TODAY)
+    f = _facts(d)
+    assert d["race"]["source"] == "garmin" and d["race"]["days_left"] == 4 and d["race"]["distance_km"] == 21.1
+    assert f["race"]["value"] == 4 and "21,1 км" in f["race"]["text"] and "осталось дней: 4" in f["race"]["text"]
+    assert f["garmin_plan"]["value"] == 2
 
 
 def test_digest_on_empty_base_has_no_facts(data_dir):
