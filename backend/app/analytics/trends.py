@@ -6,10 +6,9 @@ from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy.orm import defer
 from sqlmodel import Session, col, select
 
-from app.analytics.readiness import readiness_series
+from app.analytics.readiness import Readiness, readiness_series
 from app.models import Activity, ActivityLap, GarminReadiness, LoadDaily, Metrics
 
 # Аэробная эффективность: круги дорожного бега с пульсом в этом коридоре
@@ -52,8 +51,7 @@ def aerobic_efficiency(session: Session, since: date) -> list[dict[str, Any]]:
 def decoupling(session: Session, since: date) -> list[dict[str, Any]]:
     """Дрейф пульса (Pa:HR) на длинных пробежках: EF = скорость/пульс, первая половина времени против второй."""
     acts = session.exec(
-        select(Activity).options(defer(Activity.raw_json))  # сырой JSON не нужен и тяжёл
-        .where(Activity.sport == "running", Activity.local_date >= since, col(Activity.duration_s) >= DRIFT_MIN_S)
+        select(Activity).where(Activity.sport == "running", Activity.local_date >= since, col(Activity.duration_s) >= DRIFT_MIN_S)
     ).all()
     # круги всех пробежек одним запросом, а не запросом на пробежку (за 10 лет их больше сотни)
     laps_by: dict[int, list[ActivityLap]] = defaultdict(list)
@@ -122,8 +120,11 @@ def _pearson(xs: list[float], ys: list[float]) -> float | None:
         return None
 
 
-def garmin_check(session: Session, since: date) -> dict[str, Any]:
-    """Насколько наши ряды совпадают по форме с рядами Garmin (корреляция Пирсона)."""
+def garmin_check(session: Session, since: date, ready: list[Readiness] | None = None) -> dict[str, Any]:
+    """Насколько наши ряды совпадают по форме с рядами Garmin (корреляция Пирсона).
+
+    ready — уже посчитанный ряд готовности с `since` по сегодня (страница «Форма» считает его один раз
+    на оба блока: это самая дорогая часть страницы)."""
     ours = {r.date: r for r in session.exec(select(LoadDaily).where(LoadDaily.date >= since))}
     garmin = {g.date: g for g in session.exec(select(GarminReadiness).where(GarminReadiness.date >= since))}
     acute_pairs = [(ours[d].atl, g.acute_load) for d, g in garmin.items() if d in ours and g.acute_load is not None]
@@ -131,7 +132,8 @@ def garmin_check(session: Session, since: date) -> dict[str, Any]:
     days_with_score = sorted(d for d, g in garmin.items() if g.score is not None)
     ready_pairs: list[tuple[float, float]] = []
     if days_with_score:
-        series = {date.fromisoformat(r.date): r for r in readiness_series(session, days_with_score[0], days_with_score[-1])}
+        rows = ready if ready is not None else readiness_series(session, days_with_score[0], days_with_score[-1])
+        series = {date.fromisoformat(r.date): r for r in rows}
         ready_pairs = [(series[d].index, garmin[d].score) for d in days_with_score if d in series and series[d].index is not None]
 
     def pack(pairs: list[tuple[float, float]], label: str) -> dict[str, Any]:
@@ -145,10 +147,10 @@ def garmin_check(session: Session, since: date) -> dict[str, Any]:
     }
 
 
-def hrv_rhr_series(session: Session, start: date, end: date) -> list[dict[str, Any]]:
+def hrv_rhr_series(session: Session, start: date, end: date, ready: list[Readiness] | None = None) -> list[dict[str, Any]]:
     """HRV и пульс покоя по дням с базовой линией (среднее ± SD за 28 дней до дня)."""
     out = []
-    for r in readiness_series(session, start, end):
+    for r in ready if ready is not None else readiness_series(session, start, end):
         hb, rb = r.inputs.get("hrv_baseline"), r.inputs.get("resting_hr_baseline")
         out.append(
             {

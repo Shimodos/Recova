@@ -175,3 +175,49 @@ def test_disabled_without_token(data_dir):
     with Session(get_engine()) as s:
         with pytest.raises(telegram.TelegramError, match="GC_TELEGRAM_BOT_TOKEN"):
             telegram.new_pair_code(s)
+
+
+def test_loop_touches_the_database_only_with_a_reason(tg, monkeypatch):
+    """Цикл бота: в базу — на первом проходе, по сообщению и по сигналу nudge(); пустые опросы её не трогают."""
+    pushes: list[int] = []  # номера опросов, после которых бот проверял «что пора отправить»
+    handled: list[dict] = []
+    polls = {"n": 0}
+
+    def fake_call(method: str, payload: dict | None = None, timeout: float = 15):  # noqa: ANN202
+        if method != "getUpdates":
+            return True
+        polls["n"] += 1
+        if polls["n"] == 4:
+            telegram.nudge()  # как после синка: сигнал приходит, пока бот ждёт ответа Telegram
+        if polls["n"] == 7:
+            telegram.stop()
+        return [msg(ME, "/today")] if polls["n"] == 6 else []
+
+    monkeypatch.setattr(telegram, "call", fake_call)
+    monkeypatch.setattr(telegram, "push_pending", lambda s, day: pushes.append(polls["n"]))
+    monkeypatch.setattr(telegram, "handle_update", lambda s, u: handled.append(u))
+    telegram._stop.clear()
+    telegram._nudge.clear()
+    telegram._loop()
+    assert pushes == [1, 4, 6]  # 2, 3, 5 и 7 — пустые опросы без повода
+    assert len(handled) == 1
+
+
+def test_unchanged_state_is_not_written(tg, ready):
+    from sqlalchemy import event
+
+    with Session(get_engine()) as s:
+        _link(s)
+        telegram.push_pending(s, _today())  # первый раз состояние дополняется — запись есть
+        writes: list[str] = []
+
+        @event.listens_for(get_engine(), "before_cursor_execute")
+        def _count(conn, cursor, statement, *_):  # noqa: ANN001
+            if statement.lstrip().upper().startswith(("UPDATE", "INSERT", "DELETE")):
+                writes.append(statement)
+
+        try:
+            telegram.push_pending(s, _today())
+        finally:
+            event.remove(get_engine(), "before_cursor_execute", _count)
+    assert writes == []

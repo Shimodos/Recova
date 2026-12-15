@@ -47,13 +47,6 @@ export function hmsFromSec(s: number | null | undefined): string {
   return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 
-export function parseHms(text: string): number | null {
-  const parts = text.trim().split(":").map(Number);
-  if (!text.trim() || parts.some((p) => Number.isNaN(p))) return null;
-  const [h, m = 0, s = 0] = parts;
-  return h * 3600 + m * 60 + s;
-}
-
 export const RUN_SPORTS =["running", "trail_running", "treadmill_running", "track_running"];
 
 export const sportLabel = (s: string) => SPORT_LABELS[s] ?? s;

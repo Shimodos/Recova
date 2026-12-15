@@ -34,6 +34,14 @@ def test_import_fills_tables(data_dir):
         assert s.exec(select(SyncRun)).one().status == "ok"
 
 
+def test_raw_json_is_not_loaded_by_default():
+    """Сырой JSON тренировки — отложенная колонка: вся история с ним занимала ~165 МБ и вешала сервер."""
+    from sqlmodel import select
+
+    sql = str(select(Activity))
+    assert "activities.id" in sql and "raw_json" not in sql
+
+
 def test_import_is_idempotent(data_dir):
     _run_import(data_dir, fx.build_export_zip())
     _run_import(data_dir, fx.build_export_zip())

@@ -10,6 +10,7 @@ from typing import Any
 
 from pydantic import NaiveDatetime
 from sqlalchemy import JSON, BigInteger, Column, Text, UniqueConstraint
+from sqlalchemy.orm import deferred
 from sqlmodel import Field, SQLModel
 
 # Идентификаторы Garmin (activityId ~2,5·10¹⁰, deviceId ~3,4·10⁹, workoutId ~1,8·10⁹) не помещаются
@@ -21,8 +22,16 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# Сырой ответ Garmin по тренировке: пишется синком и импортом, программой не читается, а весит больше
+# всех остальных полей вместе (вся история — ~165 МБ в памяти). Поэтому колонка «отложенная»: обычный
+# select(Activity) её не загружает, чтение a.raw_json делает отдельный запрос. Способ — mapper properties
+# + deferred() из SQLAlchemy; для SQLModel проверено на 0.0.50 / SQLAlchemy 2.1.10 (2026-12-15).
+_ACTIVITY_RAW_JSON = Column("raw_json", Text)
+
+
 class Activity(SQLModel, table=True):
     __tablename__ = "activities"
+    __mapper_args__ = {"properties": {"raw_json": deferred(_ACTIVITY_RAW_JSON)}}
 
     id: int = Field(primary_key=True, sa_type=GID, sa_column_kwargs={"autoincrement": False}, description="Garmin activityId")
     name: str | None = None
@@ -55,7 +64,7 @@ class Activity(SQLModel, table=True):
     device_id: int | None = Field(default=None, sa_type=GID)
     fit_path: str | None = None
     source: str = Field(description="export | api")
-    raw_json: str | None = Field(default=None, sa_column=Column(Text))
+    raw_json: str | None = Field(default=None, sa_column=_ACTIVITY_RAW_JSON)
     updated_at: datetime = Field(default_factory=utcnow)
 
 

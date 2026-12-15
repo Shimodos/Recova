@@ -11,7 +11,6 @@ from typing import Any
 
 from sqlalchemy import inspect
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.orm import defer
 from sqlmodel import Session, col, func, select
 
 from app.config import get_settings
@@ -19,6 +18,7 @@ from app.db import get_engine
 from app.importers.export_parsers import RUN_SPORTS
 from app.analytics import trends as T
 from app.analytics.readiness import readiness as analytics_readiness
+from app.analytics.readiness import readiness_series
 from app.models import Activity, ActivityLap, AthleteSettings, DailyHealth, GarminReadiness, LoadDaily, Metrics, SyncRun
 
 MAX_RANGE_DAYS = 400
@@ -121,7 +121,7 @@ def recent_activities(session: Session, days: int, sport: str | None) -> list[di
     if not 1 <= days <= MAX_RANGE_DAYS:
         raise QueryError(f"days от 1 до {MAX_RANGE_DAYS}")
     since = datetime.now(get_settings().tz).date() - timedelta(days=days - 1)
-    q = select(Activity).options(defer(Activity.raw_json)).where(Activity.local_date >= since)  # сырой JSON не нужен и тяжёл
+    q = select(Activity).where(Activity.local_date >= since)
     if sport == "running_all":
         q = q.where(col(Activity.sport).in_(RUN_SPORTS))
     elif sport:
@@ -260,7 +260,7 @@ def weekly_summary(session: Session, weeks: int) -> list[dict[str, Any]]:
     today = datetime.now(get_settings().tz).date()
     monday = today - timedelta(days=today.weekday())
     start = monday - timedelta(weeks=weeks - 1)
-    acts = session.exec(select(Activity).options(defer(Activity.raw_json)).where(Activity.local_date >= start)).all()
+    acts = session.exec(select(Activity).where(Activity.local_date >= start)).all()
     weeks_data: dict[date, dict[str, Any]] = {}
     for i in range(weeks):
         wk = start + timedelta(weeks=i)
@@ -334,15 +334,16 @@ def form_page(session: Session, days: int) -> dict[str, Any]:
     today = datetime.now(get_settings().tz).date()
     since = today - timedelta(days=days - 1)
     load_rows = session.exec(select(LoadDaily).where(LoadDaily.date >= since).order_by(LoadDaily.date)).all()
+    ready = readiness_series(session, since, today)  # один раз на два блока: это самая дорогая часть страницы
     return {
         "since": since.isoformat(),
         "load": [{"date": r.date.isoformat(), "trimp": r.trimp, "ctl": _r(r.ctl), "atl": _r(r.atl), "tsb": _r(r.tsb), "acwr": r.acwr} for r in load_rows],
-        "health": T.hrv_rhr_series(session, since, today),
+        "health": T.hrv_rhr_series(session, since, today, ready),
         "weekly_km": T.weekly_km(session, since),
         "vo2max_marathon": T.vo2_and_marathon(session, since),
         "aerobic_efficiency": T.aerobic_efficiency(session, since),
         "decoupling": T.decoupling(session, since),
-        "garmin_check": T.garmin_check(session, since),
+        "garmin_check": T.garmin_check(session, since, ready),
     }
 
 

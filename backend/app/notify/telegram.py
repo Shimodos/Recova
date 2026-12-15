@@ -474,10 +474,3 @@ def start() -> bool:
 
 def stop() -> None:
     _stop.set()
-
-
-def poll_once_for_tests(session: Session, updates: list[dict[str, Any]], day) -> dict[str, int]:  # noqa: ANN001
-    """Один шаг цикла без сети и потоков — для тестов."""
-    for u in updates:
-        handle_update(session, u)
-    return push_pending(session, day)

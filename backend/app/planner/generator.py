@@ -12,14 +12,10 @@ from typing import Any
 from app.planner.coaches import Coach
 from app.planner.coaches import get as get_coach
 
-MARATHON_M = 42195
-
 # --- правила из спеки (раздел 9.1)
 WEEKLY_GROWTH = 0.10  # рост недельного объёма не больше 10%
 DELOAD_EVERY = 4  # каждая 4-я неделя разгрузочная
-DELOAD_FACTOR = 0.75  # −25%
 MAX_HARD_PER_WEEK = 2
-LONG_CAP_KM = 32.0  # абсолютный потолок длинной (спека: 32–35)
 MIN_RUN_KM = 4.0  # короче — не ставим пробежку, день отдыха
 MIN_START_KM = 15.0
 MARATHON_LONG_TARGET_KM = 28.0  # ниже — предупреждение: длинная не марафонская
@@ -57,9 +53,6 @@ DISTANCES: dict[str, Distance] = {
     "5k": Distance("5k", "Забег 5 км", 5000, "Темп 5 км", 10.0, 14.0,
                    ((30 * 60, 20.0), (25 * 60, 28.0), (22 * 60, 35.0), (0, 42.0)), 6, 1, 6, False, True, 15),
 }
-
-PHASE_RU = {"base": "база", "build": "развитие", "specific": "спецподготовка", "taper": "подводка"}
-DAY_RU = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
 
 
 @dataclass
@@ -464,7 +457,6 @@ def build_week(n: int, start: date, phase: str, deload: bool, target_km: float, 
 # ---------------------------------------------------------------- подбор даты и цели тренером
 
 PEAK_WEEKS = 2  # обычных недель на пиковом объёме до подводки — длинные 28+ км хотя бы дважды
-GOAL_ROUND_S = 5 * 60
 
 
 @dataclass

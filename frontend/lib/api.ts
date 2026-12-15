@@ -474,7 +474,6 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ coach }),
     }),
-  planReport: (start?: string) => request<{ report: WeekReport | null }>(`/api/plan/report${start ? `?start=${start}` : ""}`),
   planCoaches: (spec: PlanSpec) =>
     request<CoachOptions>("/api/plan/coaches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec) }),
   planPreview: (spec?: PlanSpec) =>

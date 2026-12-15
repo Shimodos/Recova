@@ -663,14 +663,6 @@ def plan_change_coach(body: CoachBody, session: Session = Depends(get_session)) 
     return {"plan": planner.plan_view(session), "watch": watch, "was_on_watch": len(on_watch)}
 
 
-@app.get("/api/plan/report")
-def plan_report(start: date | None = Query(None), session: Session = Depends(get_session)) -> dict[str, Any]:
-    """Отчёт тренера за неделю (понедельник start; по умолчанию — текущая неделя)."""
-    from app.planner.report import week_report
-
-    return {"report": week_report(session, start)}
-
-
 @app.get("/api/plan")
 def plan_get(session: Session = Depends(get_session)) -> dict[str, Any]:
     planner.match_plan(session)
