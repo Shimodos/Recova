@@ -266,6 +266,10 @@ class SyncRun(SQLModel, table=True):
     stats: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
 
 
+# Раздел «Алкоголь» убран 2026-12-15 (docs/08-alcohol.md). Две таблицы ниже больше не пишутся и не
+# читаются; модели оставлены, чтобы накопленные данные жили в базе и попадали в резервные копии.
+
+
 class SleepNight(SQLModel, table=True):
     """Профиль ночи из подробных данных сна Garmin (пульс каждые 2 мин, HRV каждые 5 мин).
 

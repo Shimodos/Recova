@@ -8,7 +8,7 @@ from app.config import get_settings
 from app.db import get_engine
 from app.garmin.client import GarminAuthRequired, GarminError
 from app.garmin.sync import sync_daily
-from app.models import Activity, DailyHealth, GarminCalendarItem, GarminReadiness, Metrics, SleepNight, SyncRun
+from app.models import Activity, DailyHealth, GarminCalendarItem, GarminReadiness, Metrics, SyncRun
 
 
 class FakeClient:
@@ -102,8 +102,6 @@ def test_sync_writes_everything(data_dir):
         h = s.get(DailyHealth, today)
         assert (h.resting_hr, h.hrv_night_avg, h.sleep_score, h.stress_avg) == (50, 48, 80, None)
         assert s.get(GarminReadiness, today).score == 77
-        night = s.get(SleepNight, today)  # профиль ночи пишется тем же запросом сна; без пульса — пустая строка
-        assert night is not None and night.early_hr is None
         m = s.get(Metrics, today)
         assert (m.vo2max_running, m.training_status, m.race_pred_m_s) == (47.4, "PRODUCTIVE", 16000)
         # календарь Garmin — в каждом синке: тренировка плана и забег, без активностей и сна
@@ -132,6 +130,26 @@ def test_calendar_is_replaced_and_details_cached(data_dir):
     sync_daily(days=1, client=client)
     with Session(get_engine()) as s:
         assert {c.id for c in s.exec(select(GarminCalendarItem)).all()} == {2}
+
+
+def test_first_sync_of_the_day_is_full_and_the_next_ones_are_short(data_dir):
+    class Counting(FakeClient):
+        sleep_calls = 0
+
+        def sleep(self, c):
+            self.sleep_calls += 1
+            return super().sleep(c)
+
+    today = _today()
+    first = Counting(today)
+    run = sync_daily(client=first)  # глубину выбирает синк: сегодня полного ещё не было
+    assert run.stats["full"] is True and first.sleep_calls == 7 and first.calendar_calls == 14
+    second = Counting(today)
+    run = sync_daily(client=second)
+    assert run.stats["full"] is False and second.sleep_calls == 3
+    assert second.calendar_calls == 4  # прошлый месяц, текущий и два вперёд
+    with Session(get_engine()) as s:  # короткий синк не трогает месяцы вне своего окна
+        assert {c.id for c in s.exec(select(GarminCalendarItem)).all()} == {1, 2}
 
 
 def test_next_sync_starts_from_last_activity_minus_overlap(data_dir):

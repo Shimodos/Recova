@@ -1,7 +1,7 @@
 """Нагрузка: TRIMP тренировок, CTL/ATL/TSB, ACWR, беговой километраж.
 
 Источники формул — docs/04-analytics.md. Всё пересчитывается целиком (≈10 лет за секунду):
-так нет рассинхрона, когда синк дополняет старые дни.
+так нет рассинхрона, когда синк дополняет старые дни. В базу при этом пишутся только отличия.
 """
 
 import math
@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from sqlalchemy.orm import defer
-from sqlmodel import Session, delete, select
+from sqlmodel import Session, select
 
 from app.importers.export_parsers import RUN_SPORTS
 from app.models import Activity, AthleteSettings, DailyHealth, LoadDaily
@@ -22,6 +22,7 @@ DEFAULT_SEX = "male"  # меняется в athlete_settings.preferences["trimp_
 
 CTL_DAYS = 42
 ATL_DAYS = 7
+LOAD_FIELDS = ("trimp", "ctl", "atl", "tsb", "acwr", "run_km", "run_km_7d")  # всё, кроме ключа-даты
 
 # Если своих тренировок с пульсом для вида спорта нет — TRIMP в минуту по умолчанию
 FALLBACK_TRIMP_PER_MIN = 1.0
@@ -97,12 +98,11 @@ def compute_load_daily(session: Session, until: date | None = None) -> int:
 
     start = min(trimp_day)
     end = until or max(max(trimp_day), date.today())
-    session.exec(delete(LoadDaily))
 
     ctl = atl = 0.0
     window: list[float] = []  # TRIMP за последние 28 дней
     km_window: list[float] = []
-    out = []
+    out: list[LoadDaily] = []
     d = start
     while d <= end:
         load = trimp_day.get(d, 0.0)
@@ -128,7 +128,20 @@ def compute_load_daily(session: Session, until: date | None = None) -> int:
             )
         )
         d += timedelta(days=1)
-    session.add_all(out)
+
+    # Считаем всё, а пишем только отличия: обычно это 0–2 строки (сегодня и день новой тренировки).
+    # Раньше таблица стиралась и записывалась целиком — ~3600 удалений и вставок на каждый синк.
+    existing = {r.date: r for r in session.exec(select(LoadDaily)).all()}
+    for new in out:
+        old = existing.pop(new.date, None)
+        if old is None:
+            session.add(new)
+            continue
+        for f in LOAD_FIELDS:
+            if getattr(old, f) != getattr(new, f):
+                setattr(old, f, getattr(new, f))
+    for stale in existing.values():  # дни вне нового диапазона (например, удалили самую раннюю тренировку)
+        session.delete(stale)
     session.commit()
     return len(out)
 

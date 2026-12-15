@@ -67,7 +67,7 @@ export function SyncPanel() {
             <div className="sync-live" role="status">
               <span className="spinner" aria-hidden />
               {s.sync_waiting
-                ? "ждёт: идёт загрузка истории ночей, синк начнётся после её текущей порции (до минуты)"
+                ? "ждёт: идёт отправка на часы, синк начнётся после неё (до минуты)"
                 : liveRun
                   ? `идёт с ${dateTime(liveRun.started_at)} — обычно около минуты`
                   : "запускается…"}
@@ -82,7 +82,6 @@ export function SyncPanel() {
           )}
           <div className="muted small">
             Автоматически: {s.sync_times}
-            {s.nights_loading && " · в фоне загружается история ночей"}
           </div>
           <div className="muted small">
             База: {s.database === "postgresql" ? "облако (Postgres)" : "на этом компьютере (SQLite)"} ·{" "}

@@ -352,6 +352,10 @@ def daily_review(session: Session, day: date, llm: bool = True) -> dict[str, Any
         out["applied"] += res.get("applied", 0)
         out["on_watch"] |= bool(res.get("on_watch"))
         out["errors"] += res.get("errors", [])
+    if out["proposed"]:
+        from app.notify import telegram
+
+        telegram.nudge()  # новые предложения — бот отправит их при ближайшем опросе
     return out
 
 

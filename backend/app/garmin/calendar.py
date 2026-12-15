@@ -116,13 +116,14 @@ def event_details(e: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------- синк
 
 
-def sync_calendar(session: Session, client: GarminClient, today: date, stats: dict[str, Any]) -> None:
-    """Перечитать календарь Garmin за окно месяцев. Ошибка одного месяца не трогает его записи в базе."""
+def sync_calendar(session: Session, client: GarminClient, today: date, stats: dict[str, Any], ahead: int = MONTHS_AHEAD) -> None:
+    """Перечитать календарь Garmin за окно месяцев (прошлый и `ahead` вперёд — каждый месяц это запрос
+    к Garmin). Ошибка одного месяца не трогает его записи в базе; месяцы вне окна остаются как были."""
     ours = {w for w in session.exec(select(PlannedWorkout.garmin_workout_id).where(col(PlannedWorkout.garmin_workout_id).is_not(None))).all()}
     cached = {r.workout_id: r.details for r in session.exec(select(GarminCalendarItem).where(col(GarminCalendarItem.workout_id).is_not(None))).all() if r.details}
     lo, hi = today + timedelta(days=DETAILS_DAYS[0]), today + timedelta(days=DETAILS_DAYS[1])
     counts = {"workouts": 0, "events": 0, "details": 0}
-    for year, month in months(today):
+    for year, month in months(today, ahead=ahead):
         try:
             data = client.calendar_month(year, month)
         except GarminAuthRequired:

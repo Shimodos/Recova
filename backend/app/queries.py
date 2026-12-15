@@ -9,9 +9,9 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy import inspect
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import defer
 from sqlmodel import Session, col, func, select
 
 from app.config import get_settings
@@ -25,9 +25,9 @@ MAX_RANGE_DAYS = 400
 SQL_MAX_ROWS = 500
 
 
-class QueryError(ToolError, ValueError):
-    """Ошибка во входных данных инструмента. Наследник ToolError: MCP SDK передаёт его текст модели,
-    а текст любых других исключений скрывает."""
+class QueryError(ValueError):
+    """Ошибка во входных данных запроса. Для модели в MCP её текст открывает обёртка app.mcp_server.tool
+    (превращает в ToolError); сам класс от пакета mcp не зависит — API его не загружает (−26 МБ памяти)."""
 
 
 # ---------------------------------------------------------------- помощники
@@ -121,7 +121,7 @@ def recent_activities(session: Session, days: int, sport: str | None) -> list[di
     if not 1 <= days <= MAX_RANGE_DAYS:
         raise QueryError(f"days от 1 до {MAX_RANGE_DAYS}")
     since = datetime.now(get_settings().tz).date() - timedelta(days=days - 1)
-    q = select(Activity).where(Activity.local_date >= since)
+    q = select(Activity).options(defer(Activity.raw_json)).where(Activity.local_date >= since)  # сырой JSON не нужен и тяжёл
     if sport == "running_all":
         q = q.where(col(Activity.sport).in_(RUN_SPORTS))
     elif sport:
@@ -260,7 +260,7 @@ def weekly_summary(session: Session, weeks: int) -> list[dict[str, Any]]:
     today = datetime.now(get_settings().tz).date()
     monday = today - timedelta(days=today.weekday())
     start = monday - timedelta(weeks=weeks - 1)
-    acts = session.exec(select(Activity).where(Activity.local_date >= start)).all()
+    acts = session.exec(select(Activity).options(defer(Activity.raw_json)).where(Activity.local_date >= start)).all()
     weeks_data: dict[date, dict[str, Any]] = {}
     for i in range(weeks):
         wk = start + timedelta(weeks=i)

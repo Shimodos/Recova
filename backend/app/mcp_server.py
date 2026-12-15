@@ -6,12 +6,14 @@
 Запуск (его делает клиент MCP): <backend>/.venv/Scripts/python.exe <backend>/mcp_stdio.py
 """
 
+import functools
 import logging
 import sys
 from datetime import datetime, timedelta
 from typing import Any
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from sqlmodel import Session
 
@@ -33,18 +35,35 @@ READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempot
 mcp = MCPServer("recova", instructions=INSTRUCTIONS)
 
 
+def tool(**kwargs: Any):  # noqa: ANN201
+    """mcp.tool, который превращает QueryError в ToolError: его текст MCP SDK передаёт модели, а текст
+    любых других исключений скрывает. Сам QueryError от пакета mcp не зависит, чтобы API его не грузил."""
+
+    def deco(fn):  # noqa: ANN001, ANN202
+        @functools.wraps(fn)
+        def wrapper(*args: Any, **kw: Any) -> Any:
+            try:
+                return fn(*args, **kw)
+            except q.QueryError as e:
+                raise ToolError(str(e)) from e
+
+        return mcp.tool(**kwargs)(wrapper)
+
+    return deco
+
+
 def _session() -> Session:
     return Session(get_engine())
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def get_overview() -> dict[str, Any]:
     """Что есть в базе: сегодняшняя дата, диапазоны данных, число тренировок по видам, пульсовые зоны и пороги, последний синк."""
     with _session() as s:
         return q.overview(s)
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def get_recent_activities(days: int = 14, sport: str | None = None) -> list[dict[str, Any]]:
     """Тренировки за последние `days` дней, новые сверху.
 
@@ -55,14 +74,14 @@ def get_recent_activities(days: int = 14, sport: str | None = None) -> list[dict
         return q.recent_activities(s, days, sport)
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def get_activity(activity_id: int) -> dict[str, Any]:
     """Одна тренировка подробно: сводка, время в пульсовых зонах, круги (темп, пульс, каденс)."""
     with _session() as s:
         return q.activity_detail(s, activity_id)
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def get_daily_health(start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
     """Здоровье по дням: пульс покоя, HRV (ночь и неделя), сон и его фазы, оценка сна, Body Battery, стресс, шаги.
 
@@ -73,7 +92,7 @@ def get_daily_health(start: str | None = None, end: str | None = None) -> list[d
         return q.daily_health(s, d1, d2)
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def get_load(start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
     """Нагрузка по дням: TRIMP, CTL (42 дня), ATL (7 дней), TSB (форма на утро), ACWR, беговые км,
     Training Load Garmin, а также острая/хроническая нагрузка и ACWR от самого Garmin. По умолчанию 28 дней."""
@@ -82,14 +101,14 @@ def get_load(start: str | None = None, end: str | None = None) -> list[dict[str,
         return q.load(s, d1, d2)
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def get_weekly_summary(weeks: int = 12) -> list[dict[str, Any]]:
     """Итоги по неделям (с понедельника): беговые км, число пробежек, самая длинная, средний темп, нагрузка, другие виды."""
     with _session() as s:
         return q.weekly_summary(s, weeks)
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def get_readiness(date: str | None = None) -> dict[str, Any]:
     """Индекс готовности 0–100 на день (по умолчанию сегодня): компоненты HRV, пульс покоя, сон, TSB, ACWR —
     у каждого балл и объяснение; флаги (HRV ниже нормы 3 дня, пульс покоя +5, сон < 6 ч 2 ночи); совет;
@@ -99,7 +118,7 @@ def get_readiness(date: str | None = None) -> dict[str, Any]:
         return q.readiness(s, d1)
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def get_trends(weeks: int = 26) -> dict[str, Any]:
     """Тренды за `weeks` недель: аэробная эффективность (темп кругов при пульсе 130–140 по неделям),
     дрейф пульса на пробежках от часа (Pa:HR, < 5% — хорошая выносливость), VO2max и прогноз марафона,
@@ -110,7 +129,7 @@ def get_trends(weeks: int = 26) -> dict[str, Any]:
         return q.trends(s, weeks)
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def get_metrics(start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
     """VO2max, прогнозы на 5 км / 10 км / полумарафон / марафон и статус тренировки по дням. По умолчанию 90 дней."""
     d1, d2 = q.date_range(start, end, 90)
@@ -118,7 +137,7 @@ def get_metrics(start: str | None = None, end: str | None = None) -> list[dict[s
         return q.metrics(s, d1, d2)
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def get_plan(start: str | None = None, end: str | None = None) -> dict[str, Any]:
     """Активный план подготовки на период (по умолчанию 14 дней от сегодня): забег, цель, предупреждения
     генератора, недели (фаза, разгрузка, план и факт км) и тренировки со статусом
@@ -139,7 +158,7 @@ def get_plan(start: str | None = None, end: str | None = None) -> dict[str, Any]
     return {k: view[k] for k in ("name", "race_date", "goal_time_s", "weeks_to_race", "warnings")} | {"start": d1.isoformat(), "end": d2.isoformat(), "weeks": weeks}
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def get_week_report(week_start: str | None = None) -> dict[str, Any]:
     """Отчёт тренера за неделю (понедельник week_start, YYYY-MM-DD; по умолчанию текущая неделя на сегодня):
     план и факт км, выполнено/изменено/пропущено, длинная, средняя готовность и строки по методу тренера
@@ -154,14 +173,14 @@ def get_week_report(week_start: str | None = None) -> dict[str, Any]:
     return r or {"report": None, "note": "Плана нет: отчёт строится по активному плану."}
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def get_schema() -> str:
     """Схема базы (SQLite или PostgreSQL — указано в первой строке) для query_sql.
     Единицы: метры, секунды, м/с; даты — local date."""
     return q.schema_text()
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def query_sql(sql: str) -> dict[str, Any]:
     """Произвольный SELECT к базе (только чтение, не больше 500 строк). Сначала посмотри get_schema:
     в её первой строке диалект SQL.
@@ -173,7 +192,7 @@ def query_sql(sql: str) -> dict[str, Any]:
     return q.run_sql(sql)
 
 
-@mcp.tool(
+@tool(
     annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
 )
 def propose_adjustment(reason: str, changes: list[dict[str, Any]], date: str | None = None) -> dict[str, Any]:

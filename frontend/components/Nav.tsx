@@ -8,7 +8,6 @@ const ITEMS = [
   { href: "/plan", label: "План" },
   { href: "/activities", label: "Тренировки" },
   { href: "/form", label: "Форма" },
-  { href: "/alcohol", label: "Алкоголь" },
   { href: "/settings", label: "Настройки" },
   { href: "/import", label: "Импорт" },
 ];

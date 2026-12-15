@@ -24,18 +24,17 @@ from app.fit import read_fit
 from app.garmin import parsers as gp
 from app.garmin.calendar import sync_calendar
 from app.garmin.client import GarminAuthRequired, GarminClient, GarminError
-from app.garmin.nights import store_night
 from app.importers.export_parsers import pace_s_per_km
 from app.models import Activity, ActivityLap, DailyHealth, FitFile, GarminReadiness, Metrics, RawPayload, SyncRun, utcnow
 from app.repo import upsert
 
 log = logging.getLogger(__name__)
 
-# одновременно идёт только один обмен с Garmin (кнопка, расписание, отправка на часы, порция загрузки ночей)
+# одновременно идёт только один обмен с Garmin (кнопка, расписание, отправка на часы)
 _lock = threading.Lock()
 _active: str | None = None  # какой синк сейчас держит замок: "api" | "watch" (для статуса, из любого потока)
 _active_run: int | None = None  # его запись в sync_runs — единственная «идёт», которая жива
-LOCK_WAIT_S = 180  # кнопка и расписание ждут, пока загрузка ночей допишет порцию (~30–60 с)
+LOCK_WAIT_S = 180  # кнопка и расписание ждут, пока закончится другой обмен (отправка на часы, до минуты)
 
 
 def active() -> str | None:
@@ -94,6 +93,13 @@ def close_stale_runs(session: Session) -> int:
 
 OVERLAP_DAYS = 2  # перекрытие на случай поздней загрузки
 FIRST_SYNC_DAYS = 30
+
+
+def _client(session: Session) -> GarminClient:
+    """Клиент Garmin; сырые ответы пишет в базу только при GC_STORE_RAW_PAYLOADS (отладка)."""
+    if not get_settings().store_raw_payloads:
+        return GarminClient()
+    return GarminClient(sink=lambda e, k, p: _store_payload(session, e, k, p))
 
 
 def _store_payload(session: Session, endpoint: str, key: str, payload: Any) -> None:
@@ -187,9 +193,7 @@ def sync_days(session: Session, client: GarminClient, days: list[date], stats: d
         c = d.isoformat()
         health: dict[str, Any] = {}
         try:
-            sleep = client.sleep(c)
-            health.update({k: v for k, v in gp.parse_api_sleep(sleep).items() if v is not None})
-            store_night(session, d, sleep)  # профиль ночи: пульс и HRV первых часов сна (статистика по алкоголю)
+            health.update({k: v for k, v in gp.parse_api_sleep(client.sleep(c)).items() if v is not None})
         except GarminError as e:
             stats["errors"].append(f"{c}: {e}")
         for fetch, parse in (
@@ -230,8 +234,23 @@ def sync_days(session: Session, client: GarminClient, days: list[date], stats: d
         stats["errors"].append(f"race_predictions: {e}")
 
 
-def sync_daily(days: int = 7, client: GarminClient | None = None, wait_s: float = 0) -> SyncRun:
-    """wait_s > 0 — подождать замок (кнопка и расписание ждут порцию загрузки ночей), 0 — сразу отказ."""
+def _full_done_today(session: Session, today: date) -> bool:
+    """Был ли сегодня (по местному времени) удачный полный синк."""
+    tz = get_settings().tz
+    midnight = datetime(today.year, today.month, today.day, tzinfo=tz)
+    runs = session.exec(
+        select(SyncRun).where(SyncRun.kind == "api", col(SyncRun.status).in_(("ok", "partial")), col(SyncRun.started_at) >= midnight)
+    ).all()
+    return any((r.stats or {}).get("full") for r in runs)
+
+
+def sync_daily(days: int | None = None, client: GarminClient | None = None, wait_s: float = 0) -> SyncRun:
+    """wait_s > 0 — подождать замок (кнопка и расписание ждут конца отправки на часы), 0 — сразу отказ.
+
+    days не задан — глубину выбирает синк: первый удачный за сутки — полный (sync_full_days дней здоровья,
+    календарь на год), остальные — короткие (sync_days дней, календарь на sync_calendar_months_ahead
+    месяцев). Дни старше пары суток почти не меняются, а каждый день — это 6 запросов к Garmin с паузой
+    в секунду. days задан явно (CLI, тесты) — ровно столько дней и полный календарь."""
     if not _acquire("api", wait_s):
         raise RuntimeError("Синхронизация уже идёт")
     run_id: int | None = None
@@ -243,12 +262,18 @@ def sync_daily(days: int = 7, client: GarminClient | None = None, wait_s: float 
             run_id = run.id
             _started(run_id)
             stats: dict[str, Any] = {"activities_seen": 0, "activities_new": 0, "fit_downloaded": 0, "laps": 0, "health_days": 0, "errors": [], "unit_warnings": []}
-            client = client or GarminClient(sink=lambda e, k, p: _store_payload(session, e, k, p))
-            today = datetime.now(get_settings().tz).date()
+            client = client or _client(session)
+            settings = get_settings()
+            today = datetime.now(settings.tz).date()
+            full = days is not None or not _full_done_today(session, today)
+            if days is None:
+                days = settings.sync_full_days if full else settings.sync_days
+            stats["full"] = full
             try:
                 sync_activities(session, client, today, stats)
                 sync_days(session, client, [today - timedelta(days=i) for i in range(days - 1, -1, -1)], stats)
-                sync_calendar(session, client, today, stats)  # всегда: план и часы сверяются с ним (наложения)
+                # всегда: план и часы сверяются с календарём (наложения); дальние месяцы — только в полном синке
+                sync_calendar(session, client, today, stats, **({} if full else {"ahead": settings.sync_calendar_months_ahead}))
                 recompute_all(session)
                 stats["plan_match"] = match_plan(session)
                 try:  # разбор дня по правилам (M6): ошибка разбора не роняет синк
@@ -303,9 +328,10 @@ def push_watch(client: GarminClient | None = None) -> SyncRun:
             run_id = run.id
             _started(run_id)
             try:
-                client = client or GarminClient(sink=lambda e, k, p: _store_payload(session, e, k, p))
+                client = client or _client(session)
                 cal: dict[str, Any] = {"errors": []}
-                sync_calendar(session, client, datetime.now(get_settings().tz).date(), cal)  # наложения — по свежему календарю
+                # наложения — по свежему календарю; отправка идёт на 7 дней вперёд, год вперёд тут не нужен
+                sync_calendar(session, client, datetime.now(get_settings().tz).date(), cal, ahead=get_settings().sync_calendar_months_ahead)
                 stats = push_upcoming(session, client)
                 stats["errors"] = cal["errors"] + stats["errors"]
                 stats["calendar"] = cal.get("calendar")

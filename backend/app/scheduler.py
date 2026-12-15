@@ -24,8 +24,11 @@ def run_sync_job() -> None:
         log.info("Синк пропущен: нет токенов Garmin")
         return
     try:
-        run = sync_daily(wait_s=LOCK_WAIT_S)  # подождать порцию загрузки ночей, а не молча отказаться
+        run = sync_daily(wait_s=LOCK_WAIT_S)  # подождать другой обмен с Garmin, а не молча отказаться
         log.info("Синк: %s %s", run.status, run.message)
+        from app.notify import telegram
+
+        telegram.nudge()  # после синка есть что отправить: сводка, отчёт о тренировке, предложения
         if run.status in ("ok", "partial"):
             from app.backup import backup_now
 

@@ -138,7 +138,7 @@ def health() -> dict[str, str]:
 def status(session: Session = Depends(get_session)) -> dict[str, Any]:
     from app import backup
     from app.db import get_engine as db_engine
-    from app.garmin import nights, sync
+    from app.garmin import sync
 
     button_thread = any(t.name == "garmin-sync" and t.is_alive() for t in threading.enumerate())
     working = sync.active() == "api"  # синк держит замок — и от кнопки, и по расписанию
@@ -150,9 +150,8 @@ def status(session: Session = Depends(get_session)) -> dict[str, Any]:
         "last_activity_date": session.exec(select(func.max(Activity.local_date))).one(),
         "last_sync": last.model_dump() if last else None,
         "sync_running": working or button_thread,
-        # кнопку нажали, но замок держит загрузка истории ночей — синк ждёт конца её порции
+        # кнопку нажали, но замок держит другой обмен с Garmin (отправка на часы) — синк ждёт его конца
         "sync_waiting": button_thread and not working,
-        "nights_loading": nights.state()["running"],
         "sync_times": get_settings().sync_times,
         "database": "postgresql" if db_engine().dialect.name == "postgresql" else "sqlite",
         "backup": backup.status(),
@@ -337,58 +336,6 @@ def garmin_today(session: Session, today: date, acts: list[Activity]) -> dict[st
         "garmin_workouts": todays,
         "next_race": {**calendar.item_view(race), "days_left": (race.date - today).days} if race else None,
     }
-
-
-@app.get("/api/alcohol")
-def alcohol_page(session: Session = Depends(get_session)) -> dict[str, Any]:
-    """Ночи, похожие на алкоголь (по первым 3 ч сна), отметки атлета и статистика за всё время."""
-    from app.analytics.alcohol import analysis
-    from app.garmin import nights
-
-    return {**analysis(session), "coverage": nights.coverage(session), "backfill": nights.state()}
-
-
-class AlcoholMark(BaseModel):
-    drinks: float | None = None  # порций по 12 г; None — убрать отметку
-    note: str | None = None
-
-
-@app.put("/api/alcohol/log/{day}")
-def alcohol_mark(day: date, body: AlcoholMark, session: Session = Depends(get_session)) -> dict[str, Any]:
-    """Отметить, сколько выпито вечером перед ночью `day` (дата пробуждения)."""
-    from app.models import AlcoholLog
-
-    if body.drinks is not None and not 0 <= body.drinks <= 30:
-        raise HTTPException(400, "Порций — от 0 до 30")
-    row = session.get(AlcoholLog, day)
-    if body.drinks is None:
-        if row:
-            session.delete(row)
-        session.commit()
-        return {"date": day.isoformat(), "drinks": None}
-    if row is None:
-        row = AlcoholLog(date=day, drinks=body.drinks)
-    row.drinks, row.note, row.updated_at = body.drinks, body.note, utcnow()
-    session.add(row)
-    session.commit()
-    return {"date": day.isoformat(), "drinks": row.drinks}
-
-
-def _nights_job() -> None:
-    from app.garmin.nights import backfill
-
-    backfill()
-
-
-@app.post("/api/alcohol/backfill", status_code=202)
-def alcohol_backfill() -> dict[str, str]:
-    """Загрузить из Garmin профили всех прошлых ночей (в фоне, порциями между синками)."""
-    if not has_tokens():
-        raise HTTPException(409, "Нет входа в Garmin: выполните `uv run python -m app.garmin.login`")
-    if any(t.name == "garmin-nights" and t.is_alive() for t in threading.enumerate()):
-        raise HTTPException(409, "Загрузка ночей уже идёт")
-    threading.Thread(target=_nights_job, name="garmin-nights", daemon=True).start()
-    return {"status": "started"}
 
 
 @app.get("/api/form")

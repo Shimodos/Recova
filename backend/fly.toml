@@ -14,6 +14,10 @@
 
 app = "recova-api"
 primary_region = "fra"
+# Подкачка на диск: кратковременный всплеск памяти замедляет машину, а не вешает её целиком
+# (2026-12-15 пересчёт нагрузки занял 165 МБ, и VM на 512 МБ перестала отвечать).
+# https://fly.io/docs/reference/configuration/ → swap_size_mb
+swap_size_mb = 512
 
 [build]
   dockerfile = "Dockerfile"

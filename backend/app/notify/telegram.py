@@ -14,6 +14,7 @@ import json
 import logging
 import secrets
 import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
@@ -106,6 +107,8 @@ def _save(session: Session, st: dict[str, Any]) -> None:
 
     a = get_athlete(session)
     prefs = dict(a.preferences or {})
+    if prefs.get("telegram") == st:
+        return  # ничего не изменилось — не пишем в базу
     prefs["telegram"] = st  # новый dict — иначе SQLAlchemy не заметит изменения JSON
     a.preferences = prefs
     session.add(a)
@@ -402,6 +405,13 @@ def _on_button(session: Session, kind: str, arg: str, chat: int, message_id: int
 
 
 _stop = threading.Event()
+_nudge = threading.Event()
+IDLE_PUSH_S = 3600  # без сообщений и сигналов — проверять «что пора отправить» раз в час (страховка)
+
+
+def nudge() -> None:
+    """Появилось, что отправить (закончился синк или разбор дня): бот проверит при ближайшем опросе, до 30 с."""
+    _nudge.set()
 
 
 def running() -> bool:
@@ -412,6 +422,7 @@ def _loop() -> None:
     from app.planner.service import today
 
     offset: int | None = None
+    last_push = float("-inf")  # первый проход — сразу
     try:
         call("setMyCommands", {"commands": [{"command": "today", "description": "Сводка на сегодня"},
                                             {"command": "week", "description": "Неделя: план и факт, отчёт тренера"}]})
@@ -423,6 +434,11 @@ def _loop() -> None:
             if offset is not None:
                 payload["offset"] = offset  # подтверждает всё, что уже обработано
             updates = call("getUpdates", payload, timeout=POLL_TIMEOUT_S + 10)
+            # в базу — только когда есть повод: сообщение, сигнал nudge() или раз в IDLE_PUSH_S.
+            # Раньше обращение шло после каждого опроса (≤30 с), и облачная база никогда не засыпала.
+            if not updates and not _nudge.is_set() and time.monotonic() - last_push < IDLE_PUSH_S:
+                continue
+            _nudge.clear()
             with Session(get_engine()) as s:
                 for u in updates:
                     offset = u["update_id"] + 1
@@ -431,6 +447,7 @@ def _loop() -> None:
                     except Exception:  # noqa: BLE001
                         log.exception("telegram update")
                 push_pending(s, today())
+            last_push = time.monotonic()
         except TelegramError as e:
             log.warning("telegram: %s", e)
             try:

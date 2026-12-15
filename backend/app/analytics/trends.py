@@ -6,6 +6,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any
 
+from sqlalchemy.orm import defer
 from sqlmodel import Session, col, select
 
 from app.analytics.readiness import readiness_series
@@ -51,12 +52,19 @@ def aerobic_efficiency(session: Session, since: date) -> list[dict[str, Any]]:
 def decoupling(session: Session, since: date) -> list[dict[str, Any]]:
     """Дрейф пульса (Pa:HR) на длинных пробежках: EF = скорость/пульс, первая половина времени против второй."""
     acts = session.exec(
-        select(Activity).where(Activity.sport == "running", Activity.local_date >= since, col(Activity.duration_s) >= DRIFT_MIN_S)
+        select(Activity).options(defer(Activity.raw_json))  # сырой JSON не нужен и тяжёл
+        .where(Activity.sport == "running", Activity.local_date >= since, col(Activity.duration_s) >= DRIFT_MIN_S)
     ).all()
+    # круги всех пробежек одним запросом, а не запросом на пробежку (за 10 лет их больше сотни)
+    laps_by: dict[int, list[ActivityLap]] = defaultdict(list)
+    if acts:
+        for lap in session.exec(
+            select(ActivityLap).where(col(ActivityLap.activity_id).in_([a.id for a in acts])).order_by(ActivityLap.activity_id, ActivityLap.idx)
+        ).all():
+            laps_by[lap.activity_id].append(lap)
     out = []
     for a in acts:
-        laps = session.exec(select(ActivityLap).where(ActivityLap.activity_id == a.id).order_by(ActivityLap.idx)).all()
-        laps = [l for l in laps if l.duration_s and l.avg_hr and l.avg_speed_mps]
+        laps = [l for l in laps_by[a.id] if l.duration_s and l.avg_hr and l.avg_speed_mps]
         if len(laps) < DRIFT_MIN_LAPS:
             continue
         total = sum(l.duration_s for l in laps)

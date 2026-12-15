@@ -49,8 +49,7 @@ export type Status = {
   last_activity_date: string | null;
   last_sync: SyncRun | null;
   sync_running: boolean;
-  sync_waiting: boolean; // нажата кнопка, синк ждёт, пока загрузка истории ночей допишет порцию
-  nights_loading: boolean;
+  sync_waiting: boolean; // нажата кнопка, синк ждёт, пока закончится отправка на часы
   sync_times: string;
   database: "postgresql" | "sqlite";
   backup: { enabled: boolean; dir: string | null; last: string | null; count: number; every_days: number; running: boolean; message: string | null };
@@ -428,64 +427,6 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
 
 export const UNAUTHORIZED_EVENT = "recova:unauthorized";
 
-export type AlcoholPart = { key: string; label: string; value: number; base: number; delta: number; points: number; max: number; unit: string };
-export type AlcoholClass = "похоже" | "возможно" | "норма" | "после нагрузки" | "после вечерней тренировки" | "держится" | "мало данных";
-export type AlcoholNight = {
-  date: string; // утро после ночи
-  evening: string; // день недели вечера перед ней
-  score: number | null;
-  method: "точно" | "грубо" | null; // точно — по первым 3 ч сна (с 01.08.2026), грубо — по итогам ночи
-  coarse_score: number | null;
-  hrv_night_d?: number;
-  resting_hr_d?: number;
-  cls: AlcoholClass;
-  drinks: number | null;
-  note: string | null;
-  early_hr_d?: number;
-  early_hrv_d?: number;
-  bb_change_d?: number;
-  sleep_stress_d?: number;
-  hrv_night: number | null;
-  resting_hr: number | null;
-  parts?: AlcoholPart[];
-};
-export type AlcoholEffect = {
-  early_hr_d: number | null;
-  early_hrv_d: number | null;
-  bb_change_d: number | null;
-  sleep_stress_d: number | null;
-  hrv_night_d: number | null;
-  resting_hr_d: number | null;
-  n: number;
-};
-export type AlcoholPage = {
-  nights: AlcoholNight[];
-  recent: { date: string; score: number | null; cls: AlcoholClass; drinks: number | null }[];
-  monthly: { month: string; count: number; nights: number }[];
-  yearly: { year: string; nights: number; precise?: number; coarse?: number; drank?: number; possible?: number; logged?: number }[];
-  coarse_check: { n: number; r?: number | null; likely?: number; likely_caught?: number | null; likely_caught_40?: number | null; calm?: number; false_alarm?: number | null };
-  weekday: { evening: string; count: number; nights: number }[];
-  effect: { drank: AlcoholEffect; normal: AlcoholEffect };
-  recovery: { avg_nights: number | null; next_night_ok: number | null; n: number };
-  by_dose: (AlcoholEffect & { dose: string; avg_score: number | null })[];
-  check: { labeled_yes: number; labeled_no: number; caught: number | null; false_alarm: number | null };
-  totals: {
-    scored: number;
-    precise: number;
-    coarse: number;
-    drank: number;
-    possible: number;
-    persistent: number;
-    after_load: number;
-    after_evening: number;
-    logged: number;
-    last_90: number;
-  };
-  thresholds: { likely: number; possible: number };
-  coverage: { from: string | null; to: string | null; nights: number; history_start: string | null; missing: number };
-  backfill: { running: boolean; done: number; total: number; errors: string[]; started_at: string | null; finished_at: string | null; message: string | null };
-};
-
 export const api = {
   status: () => request<Status>("/api/status"),
   activities: (params: { sport?: string; limit: number; offset: number }) => {
@@ -564,14 +505,6 @@ export const api = {
   telegramPair: () => request<TelegramStatus>("/api/telegram/pair", { method: "POST" }),
   telegramUnlink: () => request<TelegramStatus>("/api/telegram", { method: "DELETE" }),
   telegramTest: () => request<{ sent: boolean }>("/api/telegram/test", { method: "POST" }),
-  alcohol: () => request<AlcoholPage>("/api/alcohol"),
-  alcoholMark: (date: string, drinks: number | null, note?: string | null) =>
-    request<{ date: string; drinks: number | null }>(`/api/alcohol/log/${date}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ drinks, note: note ?? null }),
-    }),
-  alcoholBackfill: () => request<{ status: string }>("/api/alcohol/backfill", { method: "POST" }),
   importZip: (file: File) => {
     const body = new FormData();
     body.append("file", file);

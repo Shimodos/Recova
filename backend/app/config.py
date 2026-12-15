@@ -38,6 +38,14 @@ class Settings(BaseSettings):
     sync_times: str = "07:30,21:00"
     # пауза между запросами к Garmin, секунды (спека: не чаще 1 запроса в секунду)
     garmin_request_interval: float = 1.0
+    # сохранять сырые ответы Garmin в raw_payloads (GC_STORE_RAW_PAYLOADS=true): нужно только для отладки,
+    # когда Garmin меняет формат; в обычной работе это чтение и запись в базу на каждый запрос к Garmin
+    store_raw_payloads: bool = False
+    # сколько последних дней здоровья и месяцев календаря вперёд берёт обычный синк; первый синк за сутки —
+    # полный (sync_full_days дней, календарь на год): данные старше пары дней почти не меняются
+    sync_days: int = 3
+    sync_full_days: int = 7
+    sync_calendar_months_ahead: int = 2
     # LLM-предложения корректировок (M6, спека 9.2 п. 4): ключ API Anthropic и модель. Ключ не задан —
     # корректировки только по правилам. SecretStr — чтобы ключ не попал в логи и repr настроек.
     anthropic_api_key: SecretStr | None = None
