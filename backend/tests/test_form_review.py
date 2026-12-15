@@ -40,6 +40,7 @@ def test_digest_counts_volume_spike_and_hrv_shift(seeded):
     f = _facts(d)
     assert f["km_week_4w"]["value"] == 42.0 and "42,0 км" in f["km_week_4w"]["text"]
     assert f["longest_4w"]["value"] == 24.0
+    assert f["longest_year"]["value"] == 24.0 and f["longest_ever"]["value"] == 24.0
     assert f["long_run_spike"]["value"] == 50  # 24 км при максимуме 16 км за 30 дней до неё
     assert f["hrv_7d"]["value"] == 40.0 and f["hrv_vs_norm"]["value"] < -2
     assert f["ctl"]["value"] == pytest.approx(50.0) and f["ctl_28d_ago"]["value"] == pytest.approx(47.2)
@@ -61,6 +62,17 @@ def test_digest_takes_race_and_coach_plan_from_garmin_calendar(seeded):
     assert d["race"]["source"] == "garmin" and d["race"]["days_left"] == 4 and d["race"]["distance_km"] == 21.1
     assert f["race"]["value"] == 4 and "21,1 км" in f["race"]["text"] and "осталось дней: 4" in f["race"]["text"]
     assert f["garmin_plan"]["value"] == 2
+
+
+def test_digest_knows_the_longest_run_older_than_a_year(seeded):
+    old = TODAY - timedelta(days=500)
+    with Session(get_engine()) as s:
+        s.add(Activity(id=5, sport="running", start_time_utc=datetime(old.year, old.month, old.day, 6, tzinfo=UTC), local_date=old,
+                       distance_m=30000, duration_s=10800, source="export"))
+        s.commit()
+        f = _facts(form_digest.build(s, TODAY))
+    assert f["longest_year"]["value"] == 24.0  # за год — прежняя
+    assert f["longest_ever"]["value"] == 30.0 and old.strftime("%d.%m.%Y") in f["longest_ever"]["text"]
 
 
 def test_digest_on_empty_base_has_no_facts(data_dir):

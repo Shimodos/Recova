@@ -145,6 +145,21 @@ def build(session: Session, today: date | None = None) -> dict[str, Any]:
     else:
         f.miss("пробежки: за 12 недель нет ни одной")
 
+    # самая длинная пробежка за год и за всю историю: без них модель не знает, бегал ли человек
+    # дистанцию забега раньше, и додумывает («так далеко впервые»)
+    def longest(since_day: date | None) -> tuple[date, float] | None:
+        q = select(Activity.local_date, Activity.distance_m).where(
+            col(Activity.sport).in_(RUN_SPORTS), col(Activity.distance_m).is_not(None), Activity.local_date <= today)
+        if since_day:
+            q = q.where(Activity.local_date > since_day)
+        row = session.exec(q.order_by(col(Activity.distance_m).desc(), col(Activity.local_date).desc())).first()
+        return (row[0], row[1] / 1000) if row and row[1] else None
+
+    if (year := longest(today - timedelta(days=365))):
+        f.add("longest_year", "volume", f"Самая длинная пробежка за год: {_n(year[1])} км ({_day(year[0])})", round(year[1], 1))
+    if (ever := longest(None)):
+        f.add("longest_ever", "volume", f"Самая длинная пробежка за всю историю: {_n(ever[1])} км ({_day(ever[0])})", round(ever[1], 1))
+
     # ---- нагрузка
     last_day = max(load) if load else None
     if last_day:
