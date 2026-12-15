@@ -263,7 +263,7 @@ export default function PlanPage() {
   const scrolled = useRef(false);
 
   const create = useMutation({
-    mutationFn: (s: PlanSpec | null) => api.planCreate(s ?? undefined),
+    mutationFn: (s: PlanSpec) => api.planCreate(s),
     onSuccess: () => {
       setPreview(null);
       setSpec(null);
@@ -381,7 +381,7 @@ export default function PlanPage() {
               Предпросмотр: {preview.weeks.length} нед. с {fmtDate(preview.start)}, пик {preview.reached_km} из {preview.peak_km} км/нед
             </strong>
             <div className="row">
-              <button className="btn" onClick={() => create.mutate(spec)} disabled={create.isPending}>
+              <button className="btn" onClick={() => spec && create.mutate(spec)} disabled={!spec || create.isPending}>
                 {plan ? "Заменить текущий план" : "Сохранить план"}
               </button>
               <button className="btn ghost" onClick={() => setPreview(null)} title="Вернуться к выбору цели">

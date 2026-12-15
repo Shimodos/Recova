@@ -20,14 +20,12 @@ RUN_TYPES = {"easy", "long", "tempo", "intervals", "marathon_pace", "recovery", 
 MATCH_TOLERANCE = 0.20  # спека: дистанция ±20%
 
 DEFAULT_PREFS: dict[str, Any] = {
-    "race_name": "",
     "strength_days": [],
     "cross_days": [],
     "long_run_max_share": 0.50,  # как у Хигдона (Novice 1): в пиковую неделю длинная — половина объёма
     "adjust_mode": "suggest",  # suggest | auto (этап M6)
     "trimp_sex": "male",
     "watch_push": "manual",  # manual — по кнопке; auto — после каждого синка (этап M5)
-    "race_mode": "manual",  # manual — дату и цель задаёт атлет; auto — подбирает тренер по форме
     "plan_start": "",  # ISO-дата: план не раньше (например, после текущего плана Garmin); "" — ближайший понедельник
     "coach": coaches.DEFAULT_COACH,  # тренер по умолчанию для мастера (этап M8)
 }
@@ -60,10 +58,10 @@ def settings_view(session: Session) -> dict[str, Any]:
     s = get_athlete(session)
     prefs = {**DEFAULT_PREFS, **(s.preferences or {})}
     prefs.pop("telegram", None)  # служебное состояние бота (чат, код привязки) — не часть настроек
+    for old in ("race_mode", "race_name"):  # остались в базе от плана «из настроек» (убран 2026-12-15)
+        prefs.pop(old, None)
     hist_days, hist_long = history_run_days(session) if s.training_days is None or s.long_run_day is None else (None, None)
     return {
-        "race_date": s.race_date.isoformat() if s.race_date else None,
-        "race_goal_time_s": s.race_goal_time_s,
         "run_days": s.training_days if s.training_days is not None else hist_days,
         "long_run_day": s.long_run_day if s.long_run_day is not None else hist_long,
         "run_days_auto": s.training_days is None,  # не заданы — по истории тренировок
@@ -77,10 +75,6 @@ def settings_view(session: Session) -> dict[str, Any]:
 
 def update_settings(session: Session, data: dict[str, Any]) -> dict[str, Any]:
     s = get_athlete(session)
-    if "race_date" in data:
-        s.race_date = date.fromisoformat(data["race_date"]) if data["race_date"] else None
-    if "race_goal_time_s" in data:
-        s.race_goal_time_s = data["race_goal_time_s"] or None
     if "run_days" in data:
         days = sorted({int(d) for d in data["run_days"]})
         if not days or any(not 0 <= d <= 6 for d in days):
@@ -106,8 +100,6 @@ def update_settings(session: Session, data: dict[str, Any]) -> dict[str, Any]:
         raise PlanError("Коэффициенты TRIMP: male или female")
     if prefs["watch_push"] not in ("manual", "auto"):
         raise PlanError("Отправка на часы: manual или auto")
-    if prefs["race_mode"] not in ("manual", "auto"):
-        raise PlanError("Дата и цель марафона: manual или auto")
     if prefs["coach"] not in coaches.COACHES:
         raise PlanError("Тренер: " + ", ".join(coaches.COACHES))
     if prefs["plan_start"]:
@@ -223,17 +215,6 @@ def start_note(session: Session) -> str | None:
     """Почему план начинается не раньше определённого дня: чужое в календаре Garmin."""
     busy, why = busy_until(session, today())
     return f"не раньше {_monday_on_or_after(busy + timedelta(days=1)):%d.%m} — {why}." if busy else None
-
-
-def auto_target(session: Session) -> g.Target:
-    st = settings_view(session)
-    f = current_form(session)
-    return g.suggest_target(plan_start(session, st), f["weekly_km_4w"], float(st["long_run_max_share"]), f["pred_m_s"], st["coach"])
-
-
-def target_note(session: Session) -> str | None:
-    """Почему тренер выбрал такие дату и цель (только в режиме auto)."""
-    return auto_target(session).reason if settings_view(session)["race_mode"] == "auto" else None
 
 
 @dataclass
@@ -427,61 +408,25 @@ def coach_options(session: Session, spec: PlanSpec) -> dict[str, Any]:
     return {"distance": spec.distance, "goal_time_s": spec.goal_time_s, "current": settings_view(session)["coach"], "coaches": cards}
 
 
-def plan_inputs(session: Session, start: date | None = None) -> g.PlanInputs:
-    st = settings_view(session)
-    target = auto_target(session) if st["race_mode"] == "auto" else None
-    if target is None and not st["race_date"]:
-        raise PlanError("Задайте дату забега в настройках или поручите выбор тренеру")
-    f = current_form(session)
-    start = start or plan_start(session, st)
-    return g.PlanInputs(
-        start=start,
-        race_date=target.race_date if target else date.fromisoformat(st["race_date"]),
-        goal_time_s=target.goal_time_s if target else st["race_goal_time_s"],
-        peak_km=target.peak_km if target else None,
-        coach=st["coach"],
-        pred_10k_s=f["pred_10k_s"],
-        weekly_km_now=f["weekly_km_4w"],
-        longest_run_km=f["longest_run_km_8w"],
-        run_days=st["run_days"],
-        long_run_day=st["long_run_day"],
-        strength_days=st["strength_days"],
-        cross_days=st["cross_days"],
-        long_run_max_share=float(st["long_run_max_share"]),
-        easy_pace_s=f["easy_pace_s"],
-        easy_hr=tuple(f["easy_hr"]),
-        threshold_hr=tuple(f["threshold_hr"]),
-        interval_hr=tuple(f["interval_hr"]),
-        pred_5k_s=f["pred_5k_s"],
-        pred_hm_s=f["pred_hm_s"],
-        pred_m_s=f["pred_m_s"],
-    )
-
-
 # ---------------------------------------------------------------- генерация и сохранение
 
 
-def resolve(session: Session, spec: PlanSpec | None) -> tuple[g.PlanInputs, str | None]:
-    """Вход генератора: из мастера (spec) или, без него, из настроек забега."""
-    return inputs_from_spec(session, spec) if spec else (plan_inputs(session), target_note(session))
-
-
-def generate_plan(session: Session, spec: PlanSpec | None = None) -> tuple[g.PlanInputs, g.GeneratedPlan]:
-    i, _ = resolve(session, spec)
+def generate_plan(session: Session, spec: PlanSpec) -> tuple[g.PlanInputs, g.GeneratedPlan, str | None]:
+    """План по выбору в мастере. Третье — объяснение даты забега, если её выбрал тренер."""
+    i, note = inputs_from_spec(session, spec)
     try:
-        return i, g.generate(i)
+        return i, g.generate(i), note
     except ValueError as e:
         raise PlanError(str(e)) from e
 
 
-def save_plan(session: Session, spec: PlanSpec | None = None) -> Plan:
-    i, gp = generate_plan(session, spec)
-    _, note = resolve(session, spec)
+def save_plan(session: Session, spec: PlanSpec) -> Plan:
+    i, gp, note = generate_plan(session, spec)
     st = settings_view(session)
     for old in session.exec(select(Plan).where(Plan.active == True)).all():  # noqa: E712
         old.active = False
         session.add(old)
-    name = (spec.race_name if spec else st["race_name"]) or f"{i.dist.name} {i.race_date.isoformat()}"
+    name = spec.race_name or f"{i.dist.name} {i.race_date.isoformat()}"
     plan = Plan(
         name=name,
         race_date=i.race_date,

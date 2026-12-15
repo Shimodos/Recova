@@ -110,9 +110,15 @@ def test_race_week_runs_are_short(goal):
 # ---------------------------------------------------------------- подбор даты и цели тренером
 
 
-def test_suggest_target_from_current_form():
+def _marathon_target(start: date, km: float, share: float, pred: int | None) -> g.Target:
+    """Как в мастере для марафона без даты: цель — прогноз часов, округлённый вверх; дату выбирает тренер."""
+    goal = g.round_goal(pred, g.DISTANCES["m"]) if pred else None
+    return g.target_for(start, km, share, "m", goal)
+
+
+def test_target_from_current_form():
     start = date(2026, 12, 28)
-    t = g.suggest_target(start, 21.7, 0.5, 16914)
+    t = _marathon_target(start, 21.7, 0.5, 16914)
     assert t.goal_time_s == 4 * 3600 + 45 * 60  # прогноз 4:41:54 вверх до 5 минут
     assert t.peak_km == 56  # длинная 28 км при доле 50%
     assert t.race_date.weekday() == 6 and t.weeks == g.weeks_between(start, t.race_date) == 18
@@ -124,7 +130,7 @@ def test_suggest_target_from_current_form():
 @pytest.mark.parametrize("km,share,pred", [(10, 0.3, None), (21.7, 0.45, 16914), (45, 0.5, 13000), (70, 0.5, 11000)])
 def test_suggested_plan_needs_no_extra_time(km, share, pred):
     start = date(2026, 12, 28)
-    t = g.suggest_target(start, km, share, pred)
+    t = _marathon_target(start, km, share, pred)
     p = g.generate(inputs(start=start, race_date=t.race_date, goal_time_s=t.goal_time_s, weekly_km_now=km, long_run_max_share=share, peak_km=t.peak_km))
     assert not any("Мало времени" in x or "Самая длинная" in x for x in p.warnings), p.warnings
     assert validate_plan(p, share) == []

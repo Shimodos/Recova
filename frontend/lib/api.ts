@@ -188,9 +188,6 @@ export type Today = {
 };
 
 export type Settings = {
-  race_date: string | null;
-  race_goal_time_s: number | null;
-  race_name: string;
   run_days: number[];
   long_run_day: number;
   strength_days: number[];
@@ -199,7 +196,6 @@ export type Settings = {
   adjust_mode: "suggest" | "auto";
   trimp_sex: "male" | "female";
   watch_push: "manual" | "auto";
-  race_mode: "manual" | "auto";
   plan_start: string;
   coach: CoachKey;
   run_days_auto: boolean;
@@ -476,10 +472,10 @@ export const api = {
     }),
   planCoaches: (spec: PlanSpec) =>
     request<CoachOptions>("/api/plan/coaches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec) }),
-  planPreview: (spec?: PlanSpec) =>
-    request<PlanPreview>("/api/plan/preview", spec ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec) } : { method: "POST" }),
-  planCreate: (spec?: PlanSpec) =>
-    request<PlanView>("/api/plan", spec ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec) } : { method: "POST" }),
+  planPreview: (spec: PlanSpec) =>
+    request<PlanPreview>("/api/plan/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec) }),
+  planCreate: (spec: PlanSpec) =>
+    request<PlanView>("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec) }),
   moveWorkout: (id: number, date: string) =>
     request<{ id: number; date: string; status: string }>(`/api/plan/workouts/${id}`, {
       method: "PATCH",

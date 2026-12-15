@@ -611,10 +611,6 @@ def plan_options(
     return _plan_errors(lambda: planner.goal_options(session, distance, race_date, start, goal_time_s))
 
 
-def _spec(body: dict[str, Any] | None):  # noqa: ANN202
-    return planner.parse_spec(body) if body else None
-
-
 @app.post("/api/plan/coaches")
 def plan_coaches(body: dict[str, Any], session: Session = Depends(get_session)) -> dict[str, Any]:
     """Шаг мастера «Тренер»: для выбранной цели — карточка каждого тренера с итогом плана и примером недели."""
@@ -622,18 +618,20 @@ def plan_coaches(body: dict[str, Any], session: Session = Depends(get_session)) 
 
 
 @app.post("/api/plan/preview")
-def plan_preview(body: dict[str, Any] | None = None, session: Session = Depends(get_session)) -> dict[str, Any]:
+def plan_preview(body: dict[str, Any], session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Предпросмотр плана по выбору в мастере (тело — как у POST /api/plan)."""
+
     def run() -> dict[str, Any]:
-        spec = _spec(body)
-        i, gp = planner.generate_plan(session, spec)
-        return _generated_view(i, gp, planner.resolve(session, spec)[1], planner.start_note(session))
+        i, gp, note = planner.generate_plan(session, planner.parse_spec(body))
+        return _generated_view(i, gp, note, planner.start_note(session))
 
     return _plan_errors(run)
 
 
 @app.post("/api/plan")
-def plan_create(body: dict[str, Any] | None = None, session: Session = Depends(get_session)) -> dict[str, Any]:
-    _plan_errors(lambda: planner.save_plan(session, _spec(body)))
+def plan_create(body: dict[str, Any], session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Сохранить план по выбору в мастере: дистанция, цель, дата забега (или её выбирает тренер), тренер."""
+    _plan_errors(lambda: planner.save_plan(session, planner.parse_spec(body)))
     return planner.plan_view(session)
 
 

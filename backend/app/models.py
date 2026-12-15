@@ -180,6 +180,8 @@ class AthleteSettings(SQLModel, table=True):
     lthr: int | None = None
     hr_zones: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
     pace_zones: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
+    # race_date и race_goal_time_s — от плана «из настроек» (убран 2026-12-15): не читаются и не пишутся,
+    # дата и цель забега живут в Plan. Колонки оставлены, чтобы не делать миграцию ради двух пустых полей.
     race_date: Date | None = None
     race_goal_time_s: int | None = None
     training_days: list[int] | None = Field(default=None, sa_column=Column(JSON))

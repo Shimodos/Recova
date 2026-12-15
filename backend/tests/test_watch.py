@@ -141,9 +141,8 @@ def api(data_dir):
 
 def _make_plan(api) -> list[PlannedWorkout]:
     race = datetime.now(get_settings().tz).date() + timedelta(weeks=20)
-    assert api.put("/api/settings", json={"race_date": race.isoformat(), "run_days": [1, 3, 5, 6], "long_run_day": 6,
-                                          "strength_days": [0]}).status_code == 200
-    assert api.post("/api/plan").status_code == 200
+    assert api.put("/api/settings", json={"run_days": [1, 3, 5, 6], "long_run_day": 6, "strength_days": [0]}).status_code == 200
+    assert api.post("/api/plan", json={"distance": "m", "race_date": race.isoformat()}).status_code == 200
     with Session(get_engine()) as s:
         plan_id = api.get("/api/plan").json()["plan"]["id"]
         return list(s.exec(select(PlannedWorkout).where(PlannedWorkout.plan_id == plan_id).order_by(PlannedWorkout.date)).all())

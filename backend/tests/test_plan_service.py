@@ -24,43 +24,53 @@ def _today() -> date:
     return datetime.now(get_settings().tz).date()
 
 
-def _setup(client, weeks=20, **extra):
-    race = _today() + timedelta(weeks=weeks)
-    body = {"race_date": race.isoformat(), "run_days": [1, 3, 5, 6], "long_run_day": 6, "strength_days": [0], **extra}
+def _race(weeks=20) -> date:
+    return _today() + timedelta(weeks=weeks)
+
+
+def _spec(weeks=20, **extra) -> dict:
+    """Выбор в мастере: марафон «добежать» к дате через weeks недель."""
+    return {"distance": "m", "race_date": _race(weeks).isoformat(), **extra}
+
+
+def _setup(client, **extra):
+    body = {"run_days": [1, 3, 5, 6], "long_run_day": 6, "strength_days": [0], **extra}
     r = client.put("/api/settings", json=body)
     assert r.status_code == 200, r.text
-    return race
 
 
 def test_settings_roundtrip_and_validation(client):
-    _setup(client, long_run_max_share=0.4, race_name="Berlin")
+    _setup(client, long_run_max_share=0.4)
     s = client.get("/api/settings").json()
-    assert s["settings"]["long_run_max_share"] == 0.4 and s["settings"]["race_name"] == "Berlin"
+    assert s["settings"]["long_run_max_share"] == 0.4
+    assert not {"race_date", "race_goal_time_s", "race_mode", "race_name"} & set(s["settings"])  # забег задаётся в мастере
     assert "weekly_km_4w" in s["form"]
     assert client.put("/api/settings", json={"run_days": [9]}).status_code == 400
     assert client.put("/api/settings", json={"long_run_max_share": 0.9}).status_code == 400
 
 
-def test_plan_requires_race_date(client):
-    r = client.post("/api/plan/preview")
-    assert r.status_code == 400 and "дату забега" in r.json()["detail"]
+def test_plan_is_created_only_from_the_wizard(client):
+    _setup(client)
+    assert client.post("/api/plan/preview").status_code == 422  # без выбора в мастере плана нет
+    assert client.post("/api/plan", content=b"").status_code == 422
+    assert client.get("/api/plan").json()["plan"] is None
 
 
 def test_preview_save_and_view(client):
-    race = _setup(client)
-    prev = client.post("/api/plan/preview").json()
-    assert prev["weeks"] and prev["race_date"] == race.isoformat()
-    plan = client.post("/api/plan").json()
+    _setup(client)
+    prev = client.post("/api/plan/preview", json=_spec()).json()
+    assert prev["weeks"] and prev["race_date"] == _race().isoformat()
+    plan = client.post("/api/plan", json=_spec()).json()
     assert plan["weeks"][-1]["workouts"][-1]["type"] in ("race", "easy") or any(w["type"] == "race" for w in plan["weeks"][-1]["workouts"])
     assert client.get("/api/plan").json()["plan"]["id"] == plan["id"]
     # новый план деактивирует старый
-    plan2 = client.post("/api/plan").json()
+    plan2 = client.post("/api/plan", json=_spec()).json()
     assert plan2["id"] != plan["id"]
 
 
 def test_match_done_changed_skipped(client):
     _setup(client)
-    client.post("/api/plan")
+    client.post("/api/plan", json=_spec())
     t = _today()
     with Session(get_engine()) as s:
         ws = s.exec(select(PlannedWorkout).where(PlannedWorkout.type.in_(["easy", "long"]))).all()  # type: ignore[attr-defined]
@@ -81,7 +91,7 @@ def test_match_done_changed_skipped(client):
 
 def test_move_validation(client):
     _setup(client)
-    plan = client.post("/api/plan").json()
+    plan = client.post("/api/plan", json=_spec()).json()
     # неделя с интенсивной, длинной и лёгкой: двигаем интенсивную на день рядом с длинной, лёгкую — на свободный
     for wk in plan["weeks"]:
         hard = [w for w in wk["workouts"] if w["hard"] and w["type"] != "race"]
@@ -105,7 +115,7 @@ def test_move_validation(client):
 
 def test_missed_workouts_flag(client):
     _setup(client)
-    client.post("/api/plan")
+    client.post("/api/plan", json=_spec())
     t = _today()
     with Session(get_engine()) as s:
         ws = s.exec(select(PlannedWorkout).where(PlannedWorkout.type == "easy")).all()
@@ -120,7 +130,7 @@ def test_missed_workouts_flag(client):
 
 def test_today_shows_planned_workout(client):
     _setup(client)
-    client.post("/api/plan")
+    client.post("/api/plan", json=_spec())
     t = _today()
     with Session(get_engine()) as s:
         w = s.exec(select(PlannedWorkout).where(PlannedWorkout.type == "long")).first()
@@ -188,15 +198,15 @@ def test_wizard_options_preview_and_save(client):
     assert client.post("/api/plan/preview", json={"distance": "hm", "race_date": "2020-01-01"}).status_code == 400
 
 
-def test_auto_target_mode(client):
-    assert client.put("/api/settings", json={"race_mode": "later"}).status_code == 400
+def test_coach_picks_the_date_and_start_respects_the_setting(client):
     assert client.put("/api/settings", json={"plan_start": "28.12.2026"}).status_code == 400
     not_before = _today() + timedelta(days=17)
-    r = client.put("/api/settings", json={"race_mode": "auto", "plan_start": not_before.isoformat(), "long_run_max_share": 0.5})
+    r = client.put("/api/settings", json={"plan_start": not_before.isoformat(), "long_run_max_share": 0.5})
     assert r.status_code == 200, r.text
-    prev = client.post("/api/plan/preview").json()  # дата забега не задана — её выбирает тренер
+    spec = {"distance": "m"}  # дата забега не задана — её выбирает тренер
+    prev = client.post("/api/plan/preview", json=spec).json()
     start = date.fromisoformat(prev["start"])
     assert start.weekday() == 0 and not_before <= start < not_before + timedelta(days=7)
     assert date.fromisoformat(prev["race_date"]).weekday() == 6 and "нед." in prev["auto_target"]
-    plan = client.post("/api/plan").json()
+    plan = client.post("/api/plan", json=spec).json()
     assert plan["inputs"]["auto_target"] == prev["auto_target"] and plan["race_date"] == prev["race_date"]

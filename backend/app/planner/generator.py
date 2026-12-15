@@ -515,15 +515,6 @@ def round_goal(seconds: float, d: Distance, up: bool = True) -> int:
     return int((math.ceil if up else math.floor)(seconds / step) * step)
 
 
-def suggest_target(start: date, weekly_km_now: float, long_share: float, pred_m_s: int | None, coach: str = "classic") -> Target:
-    """Марафон: цель — прогноз Garmin, округлённый вверх до 5 минут (без прогноза — «добежать»), дата — самая ранняя безопасная."""
-    d = DISTANCES["m"]
-    goal = round_goal(pred_m_s, d) if pred_m_s else None
-    t = target_for(start, weekly_km_now, long_share, "m", goal, coach)
-    t.reason += f" Цель — прогноз Garmin {_fmt_hms(pred_m_s)}, округлённый до {_fmt_hms(goal)}." if goal and pred_m_s else " Прогноза Garmin нет — цель «добежать»."
-    return t
-
-
 # ---------------------------------------------------------------- план целиком
 
 
