@@ -89,7 +89,7 @@ def test_readiness_good_day(s):
     day = D0 + timedelta(days=40)
     for i in range(1, 29):
         _health(s, day - timedelta(days=i), 50 + (i % 2) * 4 - 2, 50, 7.5, 80)  # HRV 48/52 → mean 50, sd 2
-    _health(s, day, 52, 49, 8.0, 85)
+    _health(s, day, 52, 47, 8.0, 85)  # HRV на 1 SD выше нормы, пульс на 3 ниже — оба 100
     s.commit()
     r = R.readiness(s, day)
     comp = {c.key: c for c in r.components}
@@ -120,9 +120,35 @@ def test_acwr_component_zones():
     w = R.HealthWindow.__new__(R.HealthWindow)
     w.health, w.garmin = {}, {}
     day = D0
-    for acwr, expected in ((1.0, 100), (1.4, 75), (1.5, 50), (2.0, 0), (0.5, 70)):
+    for acwr, expected in ((1.0, 85), (1.4, 68), (1.5, 50), (2.0, 0), (0.5, 60)):
         w.load = {day - timedelta(days=1): LoadDaily(date=day, ctl=50, atl=50, tsb=0, acwr=acwr)}
         assert R._acwr_component(day, w).score == expected, acwr
+
+
+def test_norm_scores_70_not_100(s):
+    """Показатели ровно на уровне личной нормы дают 70: 100 — только заметно лучше нормы."""
+    day = D0 + timedelta(days=40)
+    for i in range(1, 29):
+        _health(s, day - timedelta(days=i), 50 + (i % 2) * 4 - 2, 50, 7.5)
+    _health(s, day, 50, 50, 8.0)
+    s.commit()
+    comp = {c.key: c for c in R.readiness(s, day).components}
+    assert comp["hrv"].score == R.NORM_SCORE and comp["resting_hr"].score == R.NORM_SCORE
+
+
+def test_sleep_average_covers_week(s):
+    """Короткие ночи неделю назад снижают сон и сегодня (долг сна), не только последние 3 ночи."""
+    day = D0 + timedelta(days=40)
+    for i in range(1, 8):
+        _health(s, day - timedelta(days=i), None, None, 8.0)
+    _health(s, day, None, None, 8.0)
+    s.commit()
+    full = R.readiness(s, day).components[2].score
+    for i in (5, 6):
+        _health(s, day - timedelta(days=i), None, None, 4.0)
+    s.commit()
+    debt = R.readiness(s, day).components[2]
+    assert full == 100 and debt.score < full and "среднее за 7 ноч." in debt.explanation
 
 
 def test_no_data_gives_no_index(s):

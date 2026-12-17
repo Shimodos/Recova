@@ -120,7 +120,7 @@ def test_unsafe_answers_are_discarded(fake, ready, change, msg):
 def test_workout_already_in_rule_proposal_is_off_limits(fake, ready):
     with Session(get_engine()) as s:
         ws = make_plan(s, MON, WEEK)
-        ready["r"] = FakeReadiness(index=35)  # правило уже предложит замену темпового
+        ready["r"] = FakeReadiness(index=25)  # правило уже предложит замену темпового
         fake.answers = [{"needed": True, "reason": "x", "changes": [{"workout_id": ws[2].id, "action": "replace", "new_type": "rest", "new_km": None, "to_date": None}]}]
         out = review.daily_review(s, WED)
         assert out["rules"] == ["readiness"] and out["llm"] == "discarded"

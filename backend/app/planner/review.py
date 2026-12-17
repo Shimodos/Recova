@@ -33,7 +33,7 @@ from app.planner.service import RUN_TYPES, active_plan, match_plan, settings_vie
 WORKOUT_RUNS = RUN_TYPES - {"race"}
 OPEN = ("planned", "pushed", "modified")  # ещё не выполнена и не пропущена
 PAIN_REST = 7  # боль от 7 — отдых, ниже — велосипед
-READINESS_REST = 25  # готовность ниже — вместо интенсивной отдых
+READINESS_REST = 20  # готовность ниже — вместо интенсивной отдых
 ACWR_LIMIT = 1.5
 ACWR_CUT = 0.75
 ACWR_DAYS = 3

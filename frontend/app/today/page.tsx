@@ -461,7 +461,7 @@ export default function TodayPage() {
                     <span className="muted small">{STATUS_LABELS[w.status] ?? w.status}</span>
                   </div>
                   {w.description && <p className="small">{w.description}</p>}
-                  {w.hard && r.index != null && (r.index < (t.coach?.readiness_floor ?? 40) || r.red_flags >= 2) && t.proposals.length === 0 && (
+                  {w.hard && r.index != null && (r.index < (t.coach?.readiness_floor ?? 30) || r.red_flags >= 2) && t.proposals.length === 0 && (
                     <div className="banner warn small">Готовность низкая — интенсивную сегодня лучше заменить лёгким бегом. Нажмите «Проверить сейчас» ниже.</div>
                   )}
                 </div>

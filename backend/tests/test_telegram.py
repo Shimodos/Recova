@@ -114,7 +114,7 @@ def test_proposal_sent_once_and_accepted_by_button(tg, ready):
     with Session(get_engine()) as s:
         _link(s)
         ws = make_plan(s, monday, [(day.weekday(), "tempo", 8, "planned")])
-        ready["r"] = FakeReadiness(index=35)
+        ready["r"] = FakeReadiness(index=25)
         review.daily_review(s, day, llm=False)
         assert telegram.push_pending(s, day)["proposals"] == 1
         assert telegram.push_pending(s, day)["proposals"] == 0
@@ -144,7 +144,7 @@ def test_reject_by_button(tg, ready):
     with Session(get_engine()) as s:
         _link(s)
         ws = make_plan(s, monday, [(day.weekday(), "tempo", 8, "planned")])
-        ready["r"] = FakeReadiness(index=35)
+        ready["r"] = FakeReadiness(index=25)
         review.daily_review(s, day, llm=False)
         adj = s.exec(select(Adjustment)).first()
         telegram.handle_update(s, button(ME, f"r:{adj.id}"))

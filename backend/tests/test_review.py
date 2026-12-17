@@ -96,15 +96,25 @@ def test_strong_pain_means_rest(data_dir, ready):
 def test_low_readiness_replaces_hard_with_easy_or_rest(data_dir, ready):
     with Session(get_engine()) as s:
         ws = make_plan(s, MON, WEEK)
-        ready["r"] = FakeReadiness(index=35)
+        ready["r"] = FakeReadiness(index=25)
         review.daily_review(s, WED)
         ch = _props(s)[0].changes[0]
         assert ch["workout_id"] == ws[2].id and ch["action"] == "replace"
         assert ch["new"]["type"] == "easy" and not ch["new"]["hard"] and ch["new"]["target_distance_m"] == 6500  # 8 км × 0,8 → 6,5
         ws = make_plan(s, MON, WEEK)
-        ready["r"] = FakeReadiness(index=20)
+        ready["r"] = FakeReadiness(index=15)
         review.daily_review(s, WED)
         assert _props(s)[-1].changes[0]["new"]["type"] == "rest"
+
+
+def test_floor_depends_on_coach(data_dir, ready):
+    """Готовность 35 на шкале с нормой 70: Классик (порог 30) не трогает план, Бережный (порог 40) — меняет."""
+    with Session(get_engine()) as s:
+        ready["r"] = FakeReadiness(index=35)
+        make_plan(s, MON, WEEK)
+        assert review.daily_review(s, WED)["proposed"] == 0
+        make_plan(s, MON, WEEK, coach="gentle")
+        assert review.daily_review(s, WED)["proposed"] == 1
 
 
 def test_two_red_flags_trigger_even_with_good_index(data_dir, ready):
@@ -118,7 +128,7 @@ def test_two_red_flags_trigger_even_with_good_index(data_dir, ready):
 def test_polarized_moves_hard_instead_of_replacing(data_dir, ready):
     with Session(get_engine()) as s:
         ws = make_plan(s, MON, WEEK, coach="polarized")
-        ready["r"] = FakeReadiness(index=35)
+        ready["r"] = FakeReadiness(index=25)
         review.daily_review(s, WED)
         adj = _props(s)[0]
         moves = {ch["workout_id"]: ch["to_date"] for ch in adj.changes}
@@ -173,7 +183,7 @@ def test_missed_many_shrinks_next_week(data_dir, ready):
 def test_no_duplicates_and_old_proposals_expire(data_dir, ready):
     with Session(get_engine()) as s:
         make_plan(s, MON, WEEK)
-        ready["r"] = FakeReadiness(index=35)
+        ready["r"] = FakeReadiness(index=25)
         assert review.daily_review(s, WED)["proposed"] == 1
         assert review.daily_review(s, WED)["proposed"] == 0
         review.daily_review(s, WED + timedelta(days=1))
@@ -183,7 +193,7 @@ def test_no_duplicates_and_old_proposals_expire(data_dir, ready):
 def test_apply_conflict_and_undo(data_dir, ready):
     with Session(get_engine()) as s:
         ws = make_plan(s, MON, WEEK)
-        ready["r"] = FakeReadiness(index=35)
+        ready["r"] = FakeReadiness(index=25)
         review.daily_review(s, WED)
         adj = _props(s)[0]
         w = ws[2]
@@ -208,7 +218,7 @@ def test_auto_mode_applies_at_once(data_dir, ready, client):  # noqa: F811
     assert client.put("/api/settings", json={"adjust_mode": "auto"}).status_code == 200
     with Session(get_engine()) as s:
         ws = make_plan(s, MON, WEEK)
-        ready["r"] = FakeReadiness(index=35)
+        ready["r"] = FakeReadiness(index=25)
         out = review.daily_review(s, WED)
         s.refresh(ws[2])
         assert out["applied"] == 1 and ws[2].type == "easy" and _props(s)[0].status == "applied"

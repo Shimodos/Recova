@@ -48,7 +48,7 @@ class Coach:
 
     # --- корректировки (M6) и опрос самочувствия
     pain_threshold: int = 5  # боль от этого балла (0–10) — замена тренировки
-    readiness_floor: int = 40  # готовность ниже — интенсивная заменяется
+    readiness_floor: int = 30  # готовность ниже — интенсивная заменяется (шкала с нормой 70, docs/04-analytics.md)
     low_readiness: str = "replace"  # replace — интенсивная → лёгкий бег; move — перенос на ближайший подходящий день недели
 
     tags: tuple[str, ...] = field(default=())
@@ -101,7 +101,7 @@ COACHES: dict[str, Coach] = {
         adjust="Уже при боли от 3 из 10 или флагах готовности — замена на велосипед или отдых в тот же день.",
         fits="После травм, долгого перерыва или если колени и ахилл дают о себе знать.",
         growth=0.07, deload_every=3, phase_split=(0.5, 0.3), max_hard=1, strength_per_week=2, cross_per_week=1,
-        pain_threshold=3, readiness_floor=50,
+        pain_threshold=3, readiness_floor=40,
         tags=("7%/нед", "силовые", "1 работа"),
     ),
     "runwalk": Coach(

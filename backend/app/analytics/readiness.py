@@ -18,6 +18,12 @@ MIN_BASELINE_POINTS = 7
 
 WEIGHTS = {"hrv": 0.25, "resting_hr": 0.20, "sleep": 0.25, "tsb": 0.15, "acwr": 0.15}
 
+# Калибровка 2026-12-17: показатель на уровне личной нормы — 70, а не 100; 100 — заметно лучше нормы.
+# Подобрано на 763 днях против Garmin Training Readiness (docs/04-analytics.md).
+NORM_SCORE = 70
+SLEEP_AVG_NIGHTS = 7  # долг сна — среднее за неделю, а не за 3 ночи
+ACWR_SAFE_SCORE = 85  # безопасная зона нагрузки — ещё не «лучше нормы»
+
 # Флаги
 HRV_LOW_Z = -1.0  # «ниже нормы» = ниже среднего на 1 SD и больше
 HRV_LOW_DAYS = 3
@@ -35,6 +41,16 @@ def _lin(x: float, x0: float, y0: float, x1: float, y1: float) -> float:
     if x >= max(x0, x1):
         return y1 if x0 < x1 else y0
     return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+
+
+def _piece(x: float, pts: list[tuple[float, float]]) -> float:
+    """Кусочно-линейная шкала по точкам (x по возрастанию), с ограничением по краям."""
+    if x <= pts[0][0]:
+        return pts[0][1]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if x <= x1:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return pts[-1][1]
 
 
 @dataclass
@@ -130,8 +146,8 @@ def _hrv_component(day: date, w: HealthWindow) -> tuple[Component, Baseline | No
     if v is None or base is None or base.sd == 0:
         return Component("hrv", "HRV", None, WEIGHTS["hrv"], "нет данных", "Нет ночного HRV или базы за 28 дней."), base, None
     z = (v - base.mean) / base.sd
-    score = _lin(z, -2.0, 0, 0.0, 100)
-    expl = f"HRV {v:.0f} мс при норме {base.mean:.0f} ± {base.sd:.0f} (z = {z:+.1f}). Норма и выше — 100, на 2 SD ниже — 0."
+    score = _piece(z, [(-2.0, 0), (0.0, NORM_SCORE), (1.0, 100)])
+    expl = f"HRV {v:.0f} мс при норме {base.mean:.0f} ± {base.sd:.0f} (z = {z:+.1f}). На 1 SD выше нормы — 100, норма — {NORM_SCORE}, на 2 SD ниже — 0."
     return Component("hrv", "HRV", round(score), WEIGHTS["hrv"], f"{v:.0f} мс", expl), base, z
 
 
@@ -142,8 +158,8 @@ def _rhr_component(day: date, w: HealthWindow) -> tuple[Component, Baseline | No
     if v is None or base is None:
         return Component("resting_hr", "Пульс покоя", None, WEIGHTS["resting_hr"], "нет данных", "Нет пульса покоя или базы за 28 дней."), base, None
     delta = v - base.mean
-    score = _lin(delta, 0.0, 100, 8.0, 0)
-    expl = f"Пульс покоя {v} при норме {base.mean:.0f} ({delta:+.1f}). На уровне нормы и ниже — 100, на 8 уд/мин выше — 0."
+    score = _piece(delta, [(-3.0, 100), (0.0, NORM_SCORE), (8.0, 0)])
+    expl = f"Пульс покоя {v} при норме {base.mean:.0f} ({delta:+.1f}). На 3 уд/мин ниже нормы — 100, норма — {NORM_SCORE}, на 8 уд/мин выше — 0."
     return Component("resting_hr", "Пульс покоя", round(score), WEIGHTS["resting_hr"], f"{v} уд/мин", expl), base, delta
 
 
@@ -151,17 +167,17 @@ def _sleep_component(day: date, w: HealthWindow) -> Component:
     h = w.health.get(day)
     last_h = h.sleep_s / 3600 if h and h.sleep_s else None
     nights = [last_h] if last_h else []
-    nights += [x / 3600 for x in w.series("sleep_s", day, 2)]
+    nights += [x / 3600 for x in w.series("sleep_s", day, SLEEP_AVG_NIGHTS - 1)]
     if last_h is None:
         return Component("sleep", "Сон", None, WEIGHTS["sleep"], "нет данных", "Нет данных о прошлой ночи.")
-    avg3 = statistics.fmean(nights)
-    parts = [(0.4, _lin(last_h, 5.0, 0, 7.5, 100)), (0.3, _lin(avg3, 5.0, 0, 7.5, 100))]
+    avg = statistics.fmean(nights)
+    parts = [(0.4, _lin(last_h, 5.0, 0, 8.0, 100)), (0.3, _lin(avg, 5.0, 0, 8.0, 100))]
     if h and h.sleep_score:
         parts.append((0.3, float(h.sleep_score)))
     total_w = sum(p for p, _ in parts)
     score = sum(p * s for p, s in parts) / total_w
     score_txt = f", оценка {h.sleep_score}" if h and h.sleep_score else ""
-    expl = f"Ночь {last_h:.1f} ч{score_txt}, среднее за 3 ночи {avg3:.1f} ч. 7,5 ч и больше — 100, 5 ч и меньше — 0."
+    expl = f"Ночь {last_h:.1f} ч{score_txt}, среднее за {len(nights)} ноч. {avg:.1f} ч. 8 ч и больше — 100, 5 ч и меньше — 0."
     return Component("sleep", "Сон", round(score), WEIGHTS["sleep"], f"{last_h:.1f} ч", expl)
 
 
@@ -170,8 +186,8 @@ def _tsb_component(day: date, w: HealthWindow) -> Component:
     if r is None or r.ctl < 5:
         return Component("tsb", "Форма (TSB)", None, WEIGHTS["tsb"], "нет данных", "Мало истории нагрузки.")
     pct = r.tsb / r.ctl * 100
-    score = _lin(pct, -50.0, 0, 0.0, 100)
-    expl = f"TSB {r.tsb:+.0f} при CTL {r.ctl:.0f} ({pct:+.0f}% от CTL). Свежесть (TSB ≥ 0) — 100, усталость −50% CTL — 0."
+    score = _piece(pct, [(-50.0, 0), (0.0, NORM_SCORE), (15.0, 100)])
+    expl = f"TSB {r.tsb:+.0f} при CTL {r.ctl:.0f} ({pct:+.0f}% от CTL). Свежесть +15% CTL — 100, TSB 0 — {NORM_SCORE}, усталость −50% CTL — 0."
     return Component("tsb", "Форма (TSB)", round(score), WEIGHTS["tsb"], f"{r.tsb:+.0f}", expl)
 
 
@@ -182,12 +198,12 @@ def _acwr_component(day: date, w: HealthWindow) -> Component:
         return Component("acwr", "ACWR", None, WEIGHTS["acwr"], "нет данных", "Меньше 28 дней истории нагрузки.")
     a = r.acwr
     if a <= 0.8:
-        score = _lin(a, 0.5, 70, 0.8, 100)
+        score = _lin(a, 0.5, 60, 0.8, ACWR_SAFE_SCORE)
         zone = "ниже 0,8 — нагрузка падает (не опасно, но форма теряется)"
     elif a <= 1.3:
-        score, zone = 100.0, "0,8–1,3 — безопасная зона"
+        score, zone = float(ACWR_SAFE_SCORE), "0,8–1,3 — безопасная зона"
     elif a < 1.5:
-        score, zone = _lin(a, 1.3, 100, 1.5, 50), "1,3–1,5 — повышенный риск"
+        score, zone = _lin(a, 1.3, ACWR_SAFE_SCORE, 1.5, 50), "1,3–1,5 — повышенный риск"
     else:
         # Gabbett 2016: ≥1,5 — «опасная зона»
         score, zone = _lin(a, 1.5, 50, 2.0, 0), "1,5 и выше — высокий риск перегрузки"
@@ -232,9 +248,10 @@ def _level(index: int) -> str:
 def _advice(index: int | None, red: int) -> str:
     if index is None:
         return "Недостаточно данных для оценки."
-    if index < 40 or red >= 2:
+    # пороги пересчитаны под шкалу с нормой 70: срабатывают в те же дни, что 40 и 55 на старой
+    if index < 30 or red >= 2:
         return "Сегодня без интенсивности: лёгкий бег в Z1–Z2 или отдых."
-    if index < 55 or red == 1:
+    if index < 45 or red == 1:
         return "Можно тренироваться, но интенсивную работу лучше сократить или перенести."
     return "Готовность нормальная: можно выполнять тренировку по плану."
 
